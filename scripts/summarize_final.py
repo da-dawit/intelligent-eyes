@@ -82,7 +82,7 @@ def main():
     metrics = {m: [] for m in ("", "_mem")}
     for g, l in PAIRS:
         tag = lambda flags, look=l: f"{g}_{look}{flags}" if look != g else f"{g}{flags}"
-        F = runs_of(tag("-boxes-preview-gated-tau-mem-bal1-cal"), args.dev)
+        F = runs_of(tag("-boxes-preview-gated-mem-bal1-cal"), args.dev)
         if not F:
             out.append(f"{NAMES[g]}: not run\n")
             continue
@@ -100,17 +100,20 @@ def main():
                 per = lat[l]["all_crops_63"] / 63 if m == "all9" else lat[l]["one_look"]
                 ms = f" {lat[g]['glance_7'] * T / 7 + k[0] * per:.0f} / {lat[g]['glance_7'] * T / 7 + k[1] * per:.0f} |"
             out.append(f"| {name} | {acc(F, m):.1f} | {acc(F, m + '_mem'):.1f} | {k[0]:.2f} | {k[1]:.2f} |{ms}")
+        E = runs_of(tag("-boxes-preview-gated-tau-mem-bal1-cal"), args.dev)     # the shared error helps when every crop is used
+        if E and len(table(E, "all9")):
+            out.append(f"| every crop, with the shared error (its best version) | {acc(E, 'all9'):.1f} | {acc(E, 'all9_mem'):.1f} | | |" + (" |" if lat else ""))
         out += ["", "| difference in points [95% over cameras] | no memory | with visit memory |", "|---|---|---|"]
         for a, b, name in (("eyesmix_b2", "glance", "EIG, 2 looks, against glance only"), ("eyesmix_b2", "random_b2", "EIG against random"),
                            ("eyesmix_b2", "motion_b2", "EIG against motion"), ("eyesmix_b2", "attention_b2", "EIG against attention"),
                            ("eyesmix_b2", "all9", "EIG, 2 looks, against every crop"), ("eyesmix_stop", "motion_b2", "EIG stopping against 2 looks by motion")):
             if len(table(F, b)):
                 out.append(f"| {name} | {fmt(diff(F, a, F, b))} | {fmt(diff(F, a + '_mem', F, b + '_mem'))} |")
-        out += ["", "| change removed | 2 looks by EIG | change | with visit memory | change |", "|---|---|---|---|---|",
+        out += ["", "| change removed (one is added back) | 2 looks by EIG | change | with visit memory | change |", "|---|---|---|---|---|",
                 f"| none (final method) | {acc(F, 'eyesmix_b2'):.1f} | | {acc(F, 'eyesmix_b2_mem'):.1f} | |"]
-        abl = [("sharp eye", f"{g}-boxes-preview-gated-tau-mem-bal1-cal", "eyesmix_b2"), ("balanced cameras", tag("-boxes-preview-gated-tau-mem-cal"), "eyesmix_b2"),
-               ("two-branch EIG (9)", tag("-boxes-preview-gated-tau-mem-bal1-cal"), "eyes_b2"), ("shared crop error (8)", tag("-boxes-preview-gated-mem-bal1-cal"), "eyesmix_b2"),
-               ("gated fusion (7)", tag("-boxes-preview-tau-mem-bal1-cal"), "eyesmix_b2"), ("predictor from a guess (10), and (9)", tag("-boxes-gated-tau-mem-bal1-cal"), "eyes_b2"),
+        abl = [("sharp eye", f"{g}-boxes-preview-gated-mem-bal1-cal", "eyesmix_b2"), ("balanced cameras", tag("-boxes-preview-gated-mem-cal"), "eyesmix_b2"),
+               ("two-branch EIG (9)", tag("-boxes-preview-gated-mem-bal1-cal"), "eyes_b2"), ("shared crop error (8) added back", tag("-boxes-preview-gated-tau-mem-bal1-cal"), "eyesmix_b2"),
+               ("gated fusion (7)", tag("-boxes-preview-mem-bal1-cal"), "eyesmix_b2"), ("predictor from a guess (10), and (9)", tag("-boxes-gated-mem-bal1-cal"), "eyes_b2"),
                ("empty class (6), and (7), (9), (10)", tag("-mem-bal1-cal"), "eyes_b2")]
         for name, t, m in abl:
             R = runs_of(t, args.dev)
@@ -120,7 +123,7 @@ def main():
             mem = len(table(R, m + "_mem")) > 0
             out.append(f"| {name} | {acc(R, m):.1f} | {fmt(diff(R, m, F, 'eyesmix_b2'))} | " + (f"{acc(R, m + '_mem'):.1f} | {fmt(diff(R, m + '_mem', F, 'eyesmix_b2_mem'))} |" if mem else "not run | |"))
         out.append("")
-        sp, sp_rule = spearman(tag("-boxes-preview-gated-tau-mem-bal1-cal"), args.dev)
+        sp, sp_rule = spearman(tag("-boxes-preview-gated-mem-bal1-cal"), args.dev)
         for x in ("", "_mem"):
             e, gl, ra, al = (acc(F, m + x) for m in ("eyesmix_b2", "glance", "random_b2", "all9"))
             metrics[x].append(dict(encoder=NAMES[g], gain=e - gl, beats_random=e - ra, recovered=(e - gl) / (al - gl) if al - gl >= 2 else np.nan,
