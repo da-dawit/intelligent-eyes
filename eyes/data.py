@@ -81,6 +81,15 @@ def build_iwildcam(root: str | Path, splits=("train", "test"), max_frames: int =
     return frames, stats
 
 
+def clip_times(metadata_csv: str | Path, frames: pd.DataFrame) -> pd.DataFrame:
+    """First and last frame of every clip in hours, indexed by clip_id, with columns start and end."""
+    md = pd.read_csv(metadata_csv, usecols=["filename", "datetime"])
+    t = pd.to_datetime(md["datetime"], format="mixed")
+    hours = pd.Series(((t - pd.Timestamp("2000-01-01")).dt.total_seconds() / 3600).values, index=md["filename"])
+    h = frames["path"].str.split("/").str[-1].map(hours)
+    return h.groupby(frames["clip_id"]).agg(start="min", end="max")
+
+
 def build_ddr(root: str | Path, max_clips: dict | None = None, seed: int = 0) -> tuple[pd.DataFrame, dict]:
     """Frame table of one-frame clips from the DDR grading set. Grade 5 (ungradable) is dropped.
 

@@ -35,14 +35,18 @@ class LinearProbe:
 
 def train_probe(X: np.ndarray, y: np.ndarray, n_classes: int, epochs: int = 25, lr: float = 2e-3,
                 weight_decay: float = 1e-4, batch: int = 4096, seed: int = 0,
-                device: str | None = None) -> LinearProbe:
-    """Multinomial logistic regression by AdamW on standardised features."""
+                device: str | None = None, weights: np.ndarray | None = None) -> LinearProbe:
+    """Multinomial logistic regression by AdamW on standardised features.
+
+    weights (N,) are optional row weights in the loss, for example to balance the cameras.
+    """
     torch.manual_seed(seed)
-    dev = torch.device(device or ("mps" if torch.backends.mps.is_available() else "cpu"))
+    dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     mean = X.mean(0).astype(np.float32)
     std = (X.std(0) + 1e-6).astype(np.float32)
     Xt = torch.from_numpy(((X - mean) / std).astype(np.float32)).to(dev)
     yt = torch.from_numpy(y.astype(np.int64)).to(dev)
+    wt = None if weights is None else torch.from_numpy((weights / weights.mean()).astype(np.float32)).to(dev)
     lin = torch.nn.Linear(X.shape[1], n_classes).to(dev)
     opt = torch.optim.AdamW(lin.parameters(), lr=lr, weight_decay=weight_decay)
     steps = epochs * int(np.ceil(len(X) / batch))
@@ -52,7 +56,8 @@ def train_probe(X: np.ndarray, y: np.ndarray, n_classes: int, epochs: int = 25, 
         perm = torch.randperm(len(X), generator=g).to(dev)
         for i in range(0, len(X), batch):
             idx = perm[i:i + batch]
-            loss = torch.nn.functional.cross_entropy(lin(Xt[idx]), yt[idx])
+            loss = torch.nn.functional.cross_entropy(lin(Xt[idx]), yt[idx], reduction="none")
+            loss = loss.mean() if wt is None else (loss * wt[idx]).mean()
             opt.zero_grad()
             loss.backward()
             opt.step()

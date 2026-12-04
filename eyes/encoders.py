@@ -1,4 +1,4 @@
-"""Frozen ViT-B encoders (never trained). For a batch of 224x224 views each one returns
+"""Frozen ViT encoders (never trained). For a batch of 224x224 views each one returns
 
     pooled  (B, D)        the image feature the linear classifier reads
     patches (B, n, n, D)  the final patch tokens (used for the glance's crop previews)
@@ -6,6 +6,9 @@
 CLIP and DINOv2/v3 pool with the CLS token. SigLIP 2 has no CLS token and pools with its
 attention head. CLS and register tokens come first in the sequence, so the patch tokens
 are always the last n*n.
+
+The four ViT-B models are the ones of the proposal. The larger models are the sharp eye. A
+small encoder glances at every frame and a large one takes the few looks.
 """
 from __future__ import annotations
 
@@ -21,6 +24,8 @@ class EncoderSpec:
     hf_name: str
     patch: int
     gated: bool = False
+    sharp: bool = False      # only takes looks, so its attention maps (B3) are not cached
+    bf16: bool = False       # float16 overflows in the larger DINOv3 models, so they run in bfloat16
 
 
 ENCODERS = {
@@ -28,6 +33,13 @@ ENCODERS = {
     "siglip2": EncoderSpec("google/siglip2-base-patch16-224", 16),
     "dinov2": EncoderSpec("facebook/dinov2-base", 14),
     "dinov3": EncoderSpec("facebook/dinov3-vitb16-pretrain-lvd1689m", 16, gated=True),
+    # larger models of the same families, used for the looks
+    "clipl": EncoderSpec("openai/clip-vit-large-patch14", 14, sharp=True),
+    "siglip2so": EncoderSpec("google/siglip2-so400m-patch14-224", 14, sharp=True),
+    "dinov2l": EncoderSpec("facebook/dinov2-large", 14, sharp=True),
+    "dinov2g": EncoderSpec("facebook/dinov2-giant", 14, sharp=True),
+    "dinov3l": EncoderSpec("facebook/dinov3-vitl16-pretrain-lvd1689m", 16, gated=True, sharp=True, bf16=True),
+    "dinov3h": EncoderSpec("facebook/dinov3-vith16plus-pretrain-lvd1689m", 16, gated=True, sharp=True, bf16=True),
 }
 
 
@@ -47,11 +59,11 @@ class FrozenEncoder(torch.nn.Module):
         self.name = name
         self.spec = ENCODERS[name]
         self.device = device or pick_device()
-        self.dtype = dtype if self.device.type != "cpu" else torch.float32
+        self.dtype = torch.float32 if self.device.type == "cpu" else torch.bfloat16 if self.spec.bf16 else dtype
         model = AutoModel.from_pretrained(self.spec.hf_name, dtype=self.dtype)
         # CLIP and SigLIP checkpoints hold an image and a text tower. Keep the image tower.
         self.model = getattr(model, "vision_model", model).to(self.device).eval()
-        self.is_clip = name == "clip"
+        self.is_clip = name.startswith("clip")
         proc = AutoImageProcessor.from_pretrained(self.spec.hf_name)
         self.register_buffer("mean", torch.tensor(proc.image_mean).view(1, 3, 1, 1))
         self.register_buffer("std", torch.tensor(proc.image_std).view(1, 3, 1, 1))
@@ -69,7 +81,7 @@ class FrozenEncoder(torch.nn.Module):
         That copy runs in float32 because DINOv3's large activations overflow eager attention
         in float16 and every map comes out NaN. SigLIP 2 has no CLS token, so it is not supported.
         """
-        if self.name == "siglip2":
+        if self.name.startswith("siglip2"):
             raise ValueError("SigLIP 2 has no CLS token")
         if not hasattr(self, "_eager"):
             from transformers import AutoModel
@@ -90,7 +102,7 @@ class FrozenEncoder(torch.nn.Module):
         uses RoPE.
         """
         x = ((x - self.mean) / self.std).to(self.dtype)
-        resize = x.shape[-1] != VIEW and self.name in ("clip", "siglip2")
+        resize = x.shape[-1] != VIEW and self.name.startswith(("clip", "siglip2"))
         out = self.model(pixel_values=x, **({"interpolate_pos_encoding": True} if resize else {}))
         tokens = out.last_hidden_state
         n = x.shape[-1] // self.spec.patch

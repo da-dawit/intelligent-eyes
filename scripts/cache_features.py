@@ -58,7 +58,7 @@ def encode(enc: FrozenEncoder, masks, x, glances, crops, hires: bool) -> tuple[d
     cf, _ = enc(crops.flatten(0, 1))
     views = {"g": g.half(), "crops": cf.reshape(len(x), 9, -1).half(),
              "ubar": crop_previews(patches, masks).half()}
-    if enc.name != "siglip2":
+    if not enc.spec.sharp and not enc.name.startswith("siglip2"):
         a = enc.cls_attention(glances)                                           # (B, n, n)
         views["attn"] = (torch.einsum("bij,kij->bk", a, masks.float()) / a.sum(dim=(1, 2))[:, None]).half()
     hr = {"g": enc(x)[0].half()} if hires else None
