@@ -43,7 +43,7 @@ None of the changes below was chosen with them.
 ## Tried on the dev cameras and not used
 
 Choosing the two looks together, one error variance per crop, extra noise in R for crops that look like background,
-stronger weight decay of the heads, DINOv2-g instead of DINOv2-L for the looks, 4x looks from the original photos, and a
+stronger weight decay of the heads, motion and attention as extra inputs when EIG asks where the animal is, DINOv2-g instead of DINOv2-L for the looks, 4x looks from the original photos, and a
 memory of everything a camera has seen (it repeated its own mistakes and lost accuracy).
 
 ## Boxes and labels

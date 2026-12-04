@@ -130,12 +130,14 @@ def choose_vote_shape(held_df, feats, probe_g, probe_c, log_prior, log_pi_crop, 
 
 def where_features(frames, feats):
     """(N, 9, F) cheap cues for where something is in each crop, from the glance and thumbnails only.
-    Log motion (B4's score) and, when cached, the share of the glance's CLS attention (B3's)."""
-    motion = np.zeros((len(frames), 9), np.float32)
+    Log motion (B4's score), the same relative to the largest motion of the clip and, when cached, the share
+    of the glance's CLS attention (B3's)."""
+    motion, rel = np.zeros((len(frames), 9), np.float32), np.zeros((len(frames), 9), np.float32)
     for _, idx in frames.groupby("clip_id").indices.items():
         idx = np.sort(idx)
-        motion[idx] = motion_scores(feats["thumb"][frames["row"].values[idx]])
-    cues = [np.log(motion + 1e-3)]
+        motion[idx] = np.log(motion_scores(feats["thumb"][frames["row"].values[idx]]) + 1e-3)
+        rel[idx] = motion[idx] - motion[idx].max()
+    cues = [motion, rel]
     if "attn" in feats:
         cues.append(np.log(feats["attn"][frames["row"].values].astype(np.float32) + 1e-3))
     return np.stack(cues, axis=2)
@@ -165,7 +167,8 @@ def predictor_inputs(rows, feats, preview=None, log_beta=0.0):
 def animal_branch(rows, feats, preview, shape, probe_w=None):
     """P(crop shows the animal) (N, 9) and the vote it would give if it does (N, 9, K), both from
     the glance preview and shaped like the real crop votes (eig_mix). probe_w is an optional binary
-    'is the animal in this crop?' classifier on u_bar. When given, it is used for P(animal)."""
+    'is the animal in this crop?' classifier on u_bar (and the `where` cues if given). When given, it is
+    used for P(animal)."""
     probe_u, log_pi_crop, where = preview
     u = feats["ubar"][rows].astype(np.float32)
     x = u if where is None else np.concatenate([u, where[rows]], axis=2)
@@ -177,7 +180,7 @@ def animal_branch(rows, feats, preview, shape, probe_w=None):
     mu_animal = gain * (lq[..., :K] - np.log(p_species)[..., None] - log_pi)
     p_animal = p_species
     if probe_w is not None:
-        p_animal = np.exp(probe_w.log_probs(u.reshape(N * 9, -1))[:, 1]).reshape(N, 9)
+        p_animal = np.exp(probe_w.log_probs(x.reshape(N * 9, -1))[:, 1]).reshape(N, 9)
     return p_animal.astype(np.float64), mu_animal.astype(np.float64)
 
 
@@ -233,7 +236,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     t0 = time.time()
     where_by_row = None
     if args.predictor == "preview_where":
-        where_by_row = np.zeros((int(frames["row"].max()) + 1, 9, 2 if "attn" in feats else 1), np.float32)
+        where_by_row = np.zeros((int(frames["row"].max()) + 1, 9, 3 if "attn" in feats else 2), np.float32)
         where_by_row[frames["row"].values] = where_features(frames, feats)
     rng = np.random.default_rng(seed)
     ok_clip = frames.groupby("clip_id")["ok"].transform("all")
@@ -354,11 +357,11 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         okw = np.flatnonzero(lab >= 0)
         if len(okw) > args.max_crop_rows:
             okw = rng.choice(okw, args.max_crop_rows, replace=False)
-        Xu = feats["ubar"][fit_df["row"].values].reshape(-1, D)
+        Xu = preview_x(fit_df["row"].values)
         probe_w = train_probe(Xu[okw].astype(np.float32), lab[okw].astype(int), 2, seed=seed)
         lab_h = content[hr].reshape(-1)
         okh = lab_h >= 0
-        probe_w.temperature = fit_temperature(probe_w.logits(feats["ubar"][hr].reshape(-1, D))[okh], lab_h[okh].astype(int))
+        probe_w.temperature = fit_temperature(probe_w.logits(preview_x(hr))[okh], lab_h[okh].astype(int))
     held_df = held_df.reset_index(drop=True)
     branch_h = animal_branch(hr, feats, preview, shape, probe_w) if preview is not None else None
     held_clips = build_clips(held_df, votes_h, mu_h, feats["thumb"][hr], branch=branch_h, gate=gate_h,
