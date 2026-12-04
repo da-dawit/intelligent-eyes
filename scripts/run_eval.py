@@ -29,7 +29,7 @@ from eyes.classifier import fit_temperature, train_probe
 from eyes.controller import Clip, Model, enters, glance_indices, observed_R, run
 from eyes.correlation import class_conditional_residuals, fit_A, fit_rho, frame_correlation, shrink
 from eyes.eig import kl
-from eyes.fit import choose_R, choose_eps, choose_kappa, choose_shrinkage
+from eyes.fit import choose_R, choose_eps, choose_kappa, choose_shrinkage, output_temperature, soften
 from eyes.geometry import overlap_correlation
 from eyes.data import clip_times
 from eyes.memory import by_camera, choose_eps_memory, choose_gamma, fit_visit_curve, run_camera
@@ -268,7 +268,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     log_prior = np.log(counts / counts.sum())
     D, Dc = feats["g"].shape[1], feats["crops"].shape[2]      # glance encoder, look encoder
     probe_g = train_probe(feats["g"][fit_df["row"].values].astype(np.float32), fit_df["label"].values, K, seed=seed,
-                          weight_decay=args.probe_wd, weights=row_w)
+                          weight_decay=args.probe_wd, epochs=args.probe_epochs, weights=row_w)
     crop_w = None if row_w is None else np.repeat(row_w, 9)
     Xc = feats["crops"][fit_df["row"].values].reshape(-1, Dc)
     if content is None:                                     # every crop gets the clip's species
@@ -287,7 +287,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     vote_empty = log_beta if args.crop_labels == "lesions" else None
     if len(use) > args.max_crop_rows:
         use = rng.choice(use, args.max_crop_rows, replace=False)
-    probe_c = train_probe(Xc[use].astype(np.float32), yc[use], n_out, seed=seed, weight_decay=args.probe_wd,
+    probe_c = train_probe(Xc[use].astype(np.float32), yc[use], n_out, seed=seed, weight_decay=args.probe_wd, epochs=args.probe_epochs,
                           weights=None if crop_w is None else crop_w[use])
 
     # temperatures on held-out cameras (A3)
@@ -329,7 +329,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
             u = feats["ubar"][rows].astype(np.float32)
             return (u if where is None else np.concatenate([u, where[rows]], axis=2)).reshape(len(rows) * 9, -1)
 
-        probe_u = train_probe(preview_x(fit_df["row"].values)[use], yc[use], K + 1, seed=seed, weight_decay=args.probe_wd,
+        probe_u = train_probe(preview_x(fit_df["row"].values)[use], yc[use], K + 1, seed=seed, weight_decay=args.probe_wd, epochs=args.probe_epochs,
                               weights=None if crop_w is None else crop_w[use])
         lu_h = probe_u.logits(preview_x(hr))
         probe_u.temperature = fit_temperature(lu_h[ok_c], yh_c[ok_c])
@@ -364,7 +364,8 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         probe_w.temperature = fit_temperature(probe_w.logits(preview_x(hr))[okh], lab_h[okh].astype(int))
     held_df = held_df.reset_index(drop=True)
     branch_h = animal_branch(hr, feats, preview, shape, probe_w) if preview is not None else None
-    held_clips = build_clips(held_df, votes_h, mu_h, feats["thumb"][hr], branch=branch_h, gate=gate_h,
+    held_clips = build_clips(held_df, votes_h, mu_h, feats["thumb"][hr], feats["attn"][hr] if "attn" in feats else None,
+                             branch=branch_h, gate=gate_h,
                              q_empty=q_h, sigma2_crop=s2_h, times=args.times, vote_empty=vote_empty)
     r_clips = held_clips if args.fusion != "soft" else build_clips(held_df, votes_h, mu_h, feats["thumb"][hr],
                                                                     branch=branch_h, gate=gate_fit_h)
@@ -395,7 +396,8 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
 
     # B1 is the whole frame at 2x resolution, with its own probe, temperature and rho
     if hires is not None:
-        probe_h = train_probe(hires[fit_df["row"].values].astype(np.float32), fit_df["label"].values, K, seed=seed)
+        probe_h = train_probe(hires[fit_df["row"].values].astype(np.float32), fit_df["label"].values, K, seed=seed,
+                              weight_decay=args.probe_wd, epochs=args.probe_epochs, weights=row_w)
         probe_h.temperature = fit_temperature(probe_h.logits(hires[hr]), hy)
         lv = (probe_h.log_probs(hires[hr]) - log_prior)[:, None]                  # (N, 1, K)
         rho_h, _ = fit_rho(class_conditional_residuals(lv, hy, K), held_df["clip_id"].values,
@@ -446,17 +448,32 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         methods = [(n, r, b, mk, e, 3 if n == "random_b2" else d) for n, r, b, mk, e, d in methods
                    if n in keep or n.startswith("eyesmix")]
 
-    rows, eyes_looks = [], {}
+    def play(cs, mkey, rule, budget, e, mrng, memory):
+        """[(clip, outcome)] of one method on the clips cs, with or without visit memory."""
+        if memory:
+            return [x for cam in by_camera(cs) for x in run_camera(cam, models[mkey], curve, gamma, rule, budget, e, mrng)]
+        return [(c, run(c, models[mkey], rule=rule, budget=budget, eps=e, rng=mrng)) for c in cs]
+
+    def temperature(mkey, rule, budget, e, memory):
+        """How sure this method should say it is, fitted on the held-out cameras (1 without --calibrate)."""
+        if not args.calibrate:
+            return 1.0
+        o = play(held_clips, mkey, rule, budget, e, np.random.default_rng(seed), memory)
+        return output_temperature(np.stack([x.p for _, x in o]), np.array([c.label for c, _ in o]))
+
+    rows, eyes_looks, temps = [], {}, {}
     for name, rule, budget, mkey, e, draws in methods:
         t1 = time.time()
+        temps[name] = T_out = temperature(mkey, rule, budget, e, False)
         for d in range(draws):
             mrng = np.random.default_rng([seed, d, zlib.crc32(name.encode())])
             for c in clips:
                 o = run(c, models[mkey], rule=rule, budget=budget, eps=e, rng=mrng)
                 if name == "eyes_b2":
                     eyes_looks[c.clip_id] = [f * 10 + k for f, k in o.looks]
+                p = soften(o.p, T_out)
                 rows.append((name, d, c.clip_id, c.camera, c.T, c.label, o.pred, o.pred == c.label,
-                             float(o.p.max()), float(o.p[c.label]), o.passes,
+                             float(p.max()), float(p[c.label]), o.passes,
                              ";".join(f"{f}-{k}" for f, k in o.looks), o.stopped))
         print(f"    {name:18s} {time.time() - t1:6.1f}s", flush=True)
 
@@ -465,13 +482,14 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
             if name not in ("glance", "all9", "random_b2", "motion_b2", "attention_b2", "eyes_b2") and not name.startswith("eyesmix_"):
                 continue
             e = eps_mem if name.endswith("_stop") else e
+            temps[name + "_mem"] = T_out = temperature(mkey, rule, budget, e, True)
             for d in range(min(draws, 3)):
                 mrng = np.random.default_rng([seed, d, zlib.crc32(name.encode())])
-                for cam in by_camera(clips):
-                    for c, o in run_camera(cam, model, curve, gamma, rule, budget, e, mrng):
-                        rows.append((name + "_mem", d, c.clip_id, c.camera, c.T, c.label, o.pred, o.pred == c.label,
-                                     float(o.p.max()), float(o.p[c.label]), o.passes,
-                                     ";".join(f"{f}-{k}" for f, k in o.looks), o.stopped))
+                for c, o in play(clips, mkey, rule, budget, e, mrng, True):
+                    p = soften(o.p, T_out)
+                    rows.append((name + "_mem", d, c.clip_id, c.camera, c.T, c.label, o.pred, o.pred == c.label,
+                                 float(p.max()), float(p[c.label]), o.passes,
+                                 ";".join(f"{f}-{k}" for f, k in o.looks), o.stopped))
 
     # metric 4 and the best-pair reference, over every pair of looks from the glance state
     t1, pr = time.time(), []
@@ -524,7 +542,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
                kappa=kappa, kappa_nll={str(k): v for k, v in kappa_table.items()}, pred_var=args.pred_var,
                variance_scale=None if varp is None else varp.scale, dev=bool(args.dev),
                visit_curve=None if curve is None else vars(curve), gamma=gamma, gamma_nll={str(k): v for k, v in gamma_table.items()},
-               eps_memory=eps_mem)
+               eps_memory=eps_mem, output_temperatures=temps)
     if hires is not None:
         fit.update(hires_probe_heldout_acc=acc_h, T_hires=probe_h.temperature, rho_hires=rho_h)
     (out_dir / "fit.json").write_text(json.dumps(fit, indent=2, default=float))
@@ -557,10 +575,14 @@ def main():
     ap.add_argument("--pred-var", choices=["const", "het"], default="const",
                     help="het: fit a prediction error variance of eq. (2) for each crop instead of one sigma2")
     ap.add_argument("--probe-wd", type=float, default=1e-4, help="weight decay of every linear head")
+    ap.add_argument("--probe-epochs", type=int, default=25, help="training epochs of every linear head")
     ap.add_argument("--balance", type=float, default=0.0,
                     help="weight each training row by (rows of its camera)^-balance when fitting the linear heads")
     ap.add_argument("--memory", action="store_true",
                     help="also run every method with visit memory (methods named *_mem). Needs the clip times of iWildCam")
+    ap.add_argument("--calibrate", action="store_true",
+                    help="one output temperature per method, fitted on the held-out cameras. Changes the reported "
+                         "probabilities only, never a prediction")
     ap.add_argument("--dev", action="store_true",
                     help="evaluate on another 10%% of training cameras instead of the test set (to choose variants)")
     ap.add_argument("--quick", action="store_true", help="only the methods needed to compare variants")
@@ -602,7 +624,7 @@ def main():
                + ("-het" if args.pred_var == "het" else ""))
         print(f"crop labels from {args.crop_labels}: {np.mean(content == 1):.1%} animal or lesion, {np.mean(content == 0):.1%} empty, "
               f"{np.mean(content == -1):.1%} unusable")
-    tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "")
+    tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-ep{args.probe_epochs}" if args.probe_epochs != 25 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "") + ("-cal" if args.calibrate else "")
     if args.dev:
         tag += "-dev"
     for seed in args.seeds:

@@ -82,7 +82,7 @@ def main():
     metrics = {m: [] for m in ("", "_mem")}
     for g, l in PAIRS:
         tag = lambda flags, look=l: f"{g}_{look}{flags}" if look != g else f"{g}{flags}"
-        F = runs_of(tag("-boxes-preview-gated-tau-mem-bal1"), args.dev)
+        F = runs_of(tag("-boxes-preview-gated-tau-mem-bal1-cal"), args.dev)
         if not F:
             out.append(f"{NAMES[g]}: not run\n")
             continue
@@ -108,10 +108,10 @@ def main():
                 out.append(f"| {name} | {fmt(diff(F, a, F, b))} | {fmt(diff(F, a + '_mem', F, b + '_mem'))} |")
         out += ["", "| change removed | 2 looks by EIG | change | with visit memory | change |", "|---|---|---|---|---|",
                 f"| none (final method) | {acc(F, 'eyesmix_b2'):.1f} | | {acc(F, 'eyesmix_b2_mem'):.1f} | |"]
-        abl = [("sharp eye", f"{g}-boxes-preview-gated-tau-mem-bal1", "eyesmix_b2"), ("balanced cameras", tag("-boxes-preview-gated-tau-mem"), "eyesmix_b2"),
-               ("two-branch EIG (9)", tag("-boxes-preview-gated-tau-mem-bal1"), "eyes_b2"), ("shared crop error (8)", tag("-boxes-preview-gated-mem-bal1"), "eyesmix_b2"),
-               ("gated fusion (7)", tag("-boxes-preview-tau-mem-bal1"), "eyesmix_b2"), ("predictor from a guess (10), and (9)", tag("-boxes-gated-tau-mem-bal1"), "eyes_b2"),
-               ("empty class (6), and (7), (9), (10)", tag("-mem-bal1"), "eyes_b2")]
+        abl = [("sharp eye", f"{g}-boxes-preview-gated-tau-mem-bal1-cal", "eyesmix_b2"), ("balanced cameras", tag("-boxes-preview-gated-tau-mem-cal"), "eyesmix_b2"),
+               ("two-branch EIG (9)", tag("-boxes-preview-gated-tau-mem-bal1-cal"), "eyes_b2"), ("shared crop error (8)", tag("-boxes-preview-gated-mem-bal1-cal"), "eyesmix_b2"),
+               ("gated fusion (7)", tag("-boxes-preview-tau-mem-bal1-cal"), "eyesmix_b2"), ("predictor from a guess (10), and (9)", tag("-boxes-gated-tau-mem-bal1-cal"), "eyes_b2"),
+               ("empty class (6), and (7), (9), (10)", tag("-mem-bal1-cal"), "eyes_b2")]
         for name, t, m in abl:
             R = runs_of(t, args.dev)
             if not R or not len(table(R, m)):
@@ -120,7 +120,7 @@ def main():
             mem = len(table(R, m + "_mem")) > 0
             out.append(f"| {name} | {acc(R, m):.1f} | {fmt(diff(R, m, F, 'eyesmix_b2'))} | " + (f"{acc(R, m + '_mem'):.1f} | {fmt(diff(R, m + '_mem', F, 'eyesmix_b2_mem'))} |" if mem else "not run | |"))
         out.append("")
-        sp, sp_rule = spearman(tag("-boxes-preview-gated-tau-mem-bal1"), args.dev)
+        sp, sp_rule = spearman(tag("-boxes-preview-gated-tau-mem-bal1-cal"), args.dev)
         for x in ("", "_mem"):
             e, gl, ra, al = (acc(F, m + x) for m in ("eyesmix_b2", "glance", "random_b2", "all9"))
             metrics[x].append(dict(encoder=NAMES[g], gain=e - gl, beats_random=e - ra, recovered=(e - gl) / (al - gl) if al - gl >= 2 else np.nan,

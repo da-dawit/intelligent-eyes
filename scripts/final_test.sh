@@ -5,7 +5,7 @@
 set -uo pipefail
 export PYTHONPATH=$(pwd); PY=${PY:-python}; JOBS=${JOBS:-7}; L=${EYES_DATA:-../data}/logs; mkdir -p "$L"
 PAIRS=${PAIRS:-"dinov2:dinov2l dinov3:dinov3l clip:clipl siglip2:siglip2so"}
-BASE="--crop-labels boxes --predictor preview --vote-shape none"
+BASE="--crop-labels boxes --predictor preview --vote-shape none --calibrate"
 FINAL="$BASE --fusion gated --crop-effect fit --balance 1 --memory"
 run() {   # run NAME GLANCE LOOK SEED FLAGS
     OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 $PY scripts/run_eval.py --dataset iwildcam --encoder "$2" --look-encoder "$3" --seeds "$4" $5 \
@@ -21,8 +21,8 @@ jobs() {
         echo "no_balance|$g|$l|$s|$BASE --fusion gated --crop-effect fit --memory --quick"
         echo "no_shared_error|$g|$l|$s|$BASE --fusion gated --crop-effect none --balance 1 --memory --quick"
         echo "no_gate|$g|$l|$s|$BASE --fusion all --crop-effect fit --balance 1 --memory --quick"
-        echo "no_guess|$g|$l|$s|--crop-labels boxes --predictor ridge --vote-shape none --fusion gated --crop-effect fit --balance 1 --memory --quick"
-        echo "no_empty_class|$g|$l|$s|--crop-labels clip --predictor ridge --fusion all --crop-effect fit --balance 1 --memory --quick"
+        echo "no_guess|$g|$l|$s|--crop-labels boxes --predictor ridge --vote-shape none --calibrate --fusion gated --crop-effect fit --balance 1 --memory --quick"
+        echo "no_empty_class|$g|$l|$s|--crop-labels clip --predictor ridge --calibrate --fusion all --crop-effect fit --balance 1 --memory --quick"
     done; done
 }
 jobs | xargs -P "$JOBS" -d '\n' -I{} bash -c 'IFS="|" read -r n g l s f <<< "{}"; run "$n" "$g" "$l" "$s" "$f"'

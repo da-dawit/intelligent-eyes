@@ -63,6 +63,23 @@ def choose_R(clips: list[Clip], A: np.ndarray, rho: float, log_prior: np.ndarray
     return lam, tau, nll
 
 
+def output_temperature(P: np.ndarray, y: np.ndarray, grid=np.geomspace(0.5, 6.0, 60)) -> float:
+    """Temperature of the final beliefs P (n, K) with the lowest NLL of the true species y, on held-out clips.
+
+    soften(P, T) keeps the order of the species, so it changes how sure a method says it is and not what it predicts.
+    """
+    idx = np.arange(len(y))
+    return float(min(grid, key=lambda T: -np.log(soften(P, T)[idx, y] + 1e-12).mean()))
+
+
+def soften(P: np.ndarray, T: float) -> np.ndarray:
+    """p^(1/T), normalised along the last axis."""
+    s = np.log(np.maximum(P, 1e-300)) / T
+    s = s - s.max(axis=-1, keepdims=True)
+    e = np.exp(s)
+    return e / e.sum(axis=-1, keepdims=True)
+
+
 def choose_eps(clips: list[Clip], model: Model, budget: int, grid=None, tol: float = 0.005, seed: int = 0,
                rule: str = "eig"):
     """Largest eps whose held-out accuracy is within `tol` of never stopping early.

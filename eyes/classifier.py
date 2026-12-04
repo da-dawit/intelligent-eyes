@@ -38,9 +38,15 @@ def train_probe(X: np.ndarray, y: np.ndarray, n_classes: int, epochs: int = 25, 
                 device: str | None = None, weights: np.ndarray | None = None) -> LinearProbe:
     """Multinomial logistic regression by AdamW on standardised features.
 
+    Small training sets (DDR) use smaller batches and 200 epochs, about 3,600 steps. With the settings of
+    iWildCam the DDR glance head got 2 steps per epoch and was far from trained. With these the crop head
+    reaches the accuracy of an exact solver on held-out photos.
+
     weights (N,) are optional row weights in the loss, for example to balance the cameras.
     """
     torch.manual_seed(seed)
+    if len(X) < 50_000:
+        batch, epochs = min(batch, max(64, len(X) // 18)), max(epochs, 200)
     dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"))
     mean = X.mean(0).astype(np.float32)
     std = (X.std(0) + 1e-6).astype(np.float32)

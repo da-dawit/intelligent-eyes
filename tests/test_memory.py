@@ -76,3 +76,15 @@ def test_clips_are_taken_in_the_order_they_end():
 def test_visit_probability_falls_with_the_gap():
     v = CURVE.visit(np.array([0.0, 0.5, 1.0, 10.0]))
     assert v[0] == pytest.approx(0.9) and np.all(np.diff(v) < 0)
+
+
+def test_output_temperature_undoes_overconfidence():
+    from eyes.fit import output_temperature, soften
+    rng = np.random.default_rng(0)
+    s = rng.normal(size=(4000, 5)) * 1.5
+    p = softmax(s)
+    y = np.array([rng.choice(5, p=q) for q in p])
+    too_sure = softmax(2.5 * s)                        # the same beliefs, but 2.5 times too sure
+    T = output_temperature(too_sure, y)
+    assert abs(T - 2.5) < 0.25
+    assert np.abs(soften(too_sure, 2.5) - p).max() < 1e-9 and (soften(too_sure, T).argmax(1) == p.argmax(1)).all()
