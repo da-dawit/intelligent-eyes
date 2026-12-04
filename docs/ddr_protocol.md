@@ -58,4 +58,26 @@ Thresholds are the ones of the proposal.
 | Every crop is still below the glance | The explanation is wrong or 427 masked photos are too few. Reported as a null result, with the crop classifier's accuracy on held-out masked photos. |
 
 EIG is also compared with random looks (threshold: 1 point on average). All rows are reported for every encoder.
-Nothing on this page changes after the first run.
+Nothing on this page changes after the first run on the test photos.
+
+## Added on 2026-12-04, before any run on the test photos
+
+I checked the new code on held-out train photos first, and found that the linear heads on DDR had never been trained
+properly. With the batch size of iWildCam the glance head took about 50 steps. This was also the case at the midpoint, so
+the midpoint numbers above are numbers of a badly trained head. Small training sets now use smaller batches and 200
+epochs (`eyes/classifier.py`), for every method. The crop head then matches an exact solver on held-out photos.
+
+On 626 held-out train photos (3 seeds) the method as proposed then gains 2.6 to 3.3 points with two looks for all four
+encoders, and every crop gains 3.1 to 4.4. The lesion labels of this page gain only 0.6 to 1.0 in the same check. So my
+explanation above is probably wrong, and the test run needs both versions. Everything below is run once, 3 seeds each:
+
+| Run | Crop labels | Looks by |
+|---|---|---|
+| A, main | every crop gets the photo's grade, as proposed | the same small encoder |
+| B, main | lesion masks, as described above | the same small encoder |
+| A and B with the sharp eye, second result | as above | the larger encoder of the family |
+
+The table of conclusions above applies to B. For A the question is whether the method as proposed passes the thresholds
+of the proposal once its heads are trained: two EIG looks gain at least 2 points over the glance on at least 3 of 4
+encoders, and beat two random looks by at least 1 point on average. If A passes the first and not the second, I report
+that zooming helps on DDR and that choosing where to zoom does not.
