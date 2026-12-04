@@ -37,3 +37,14 @@ at least 1 point on average. I also report accuracy against the encoder time, be
 
 If two looks gain on the test photos, the conclusion is that the first null result came from the resolution. If they do not,
 the null result stands also with the original pixels.
+
+## Added on 2026-12-05, before any comparison of the variants
+
+The rented machine stopped answering while it encoded the last variant, looks by the large encoder at 896 px. Of those four
+feature sets only the first of seven parts of one existed. They take hours on two RTX 5090 and days on my Mac. So the choice is between the other five
+variants (the small encoder at 224, 448 and 896 px, the large one at 224 and 448 px). The variant is missing because of
+the machine and not because of a result. When I wrote this I had not computed the comparison. It is also the most
+expensive one, more than 16 glances of the large encoder per look.
+
+The rule stays. The variant with the highest mean accuracy of two EIG looks over the four families goes to the test, once.
+If the missing variant is ever encoded, I only report it on the validation photos.

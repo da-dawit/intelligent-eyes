@@ -15,6 +15,7 @@ export -f run; export PY L
 look() { [ "$2" = 224 ] && echo "$1" || echo "$1_z$2"; }          # name of the look features: encoder and input size
 if [ "$1" = dev ]; then
     for p in $FAMILIES; do for e in ${p%%:*} ${p##*:}; do for z in 224 448 896; do for s in 0 1 2 3 4; do
+        [ $e = ${p##*:} ] && [ $z = 896 ] && continue        # never encoded (docs/ddr_protocol_2.md, last section)
         [ -n "${PARTIAL:-}" ] && [ ! -e "$EYES_DATA/features/ddr2/$(look $e $z)/DONE" ] && continue      # only what is encoded so far
         echo "${p%%:*}|$(look $e $z)|$s|--dev --quick"
     done; done; done; done

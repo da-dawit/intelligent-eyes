@@ -21,6 +21,7 @@ FAMILIES = [("dinov2", "dinov2l", "DINOv2"), ("dinov3", "dinov3l", "DINOv3"), ("
 METHODS = {"glance": "glance only", "random_b2": "2 random looks", "attention_b2": "2 looks by attention", "eyes_b2": "2 looks by EIG",
            "eyes_stop": "EIG decides how many", "all9": "every crop", "hires": "whole photo at 448 px, small encoder",
            "best_pair": "best pair (knows the grade)"}
+VARIANTS = [("small", 224), ("small", 448), ("small", 896), ("large", 224), ("large", 448)]      # large at 896 px was never encoded, see the protocol
 OUT = paths.RESULTS / "ddr2"
 
 
@@ -60,16 +61,15 @@ def fmt(z):
 def dev():
     out, means = ["# DDR second attempt, validation photos\n", "Accuracy (%) on the half that fits nothing, mean of 5 random halves.\n",
                   "| looks by | look size | method | " + " | ".join(n for *_, n in FAMILIES) + " | mean |", "|---|---|---|" + "---|" * 5], {}
-    for eye in ("small", "large"):
-        for size in (224, 448, 896):
-            R = [load(tag(s, l, eye, size), "-val-dev") for s, l, _ in FAMILIES]
-            if any(len(r) != 5 for r in R):
-                raise SystemExit(f"runs missing for {eye} {size}: {[len(r) for r in R]}")
-            for m in ("glance", "random_b2", "attention_b2", "eyes_b2", "all9"):
-                a = [acc(r, m) for r in R]
-                out.append(f"| {eye} | {size} | {METHODS[m]} | " + " | ".join("n/a" if np.isnan(x) else f"{x:.1f}" for x in a) + f" | {np.nanmean(a):.2f} |")
-                if m == "eyes_b2":
-                    means[eye, size] = float(np.mean(a))
+    for eye, size in VARIANTS:
+        R = [load(tag(s, l, eye, size), "-val-dev") for s, l, _ in FAMILIES]
+        if any(len(r) != 5 for r in R):
+            raise SystemExit(f"runs missing for {eye} {size}: {[len(r) for r in R]}")
+        for m in ("glance", "random_b2", "attention_b2", "eyes_b2", "all9"):
+            a = [acc(r, m) for r in R]
+            out.append(f"| {eye} | {size} | {METHODS[m]} | " + " | ".join("n/a" if np.isnan(x) else f"{x:.1f}" for x in a) + f" | {np.nanmean(a):.2f} |")
+            if m == "eyes_b2":
+                means[eye, size] = float(np.mean(a))
     eye, size = max(means, key=means.get)
     out.append(f"\nHighest mean accuracy of two EIG looks: the {eye} encoder at {size} px ({means[eye, size]:.2f}). This variant goes to the test.\n")
     print("\n".join(out))
