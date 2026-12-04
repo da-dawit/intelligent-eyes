@@ -462,7 +462,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
 
     if curve is not None:                 # the same methods again, each with its own visit memory
         for name, rule, budget, mkey, e, draws in methods:
-            if mkey != "R" or name.startswith(("eyes_", "glance_", "eyesmixpair", "random")) and name != "random_b2":
+            if name not in ("glance", "all9", "random_b2", "motion_b2", "attention_b2", "eyes_b2") and not name.startswith("eyesmix_"):
                 continue
             e = eps_mem if name.endswith("_stop") else e
             for d in range(min(draws, 3)):
