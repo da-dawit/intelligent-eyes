@@ -1,0 +1,50 @@
+{
+ "dinov2": {
+  "look_224": 6.8,
+  "look_448": 17.92,
+  "nine_looks_224": 28.9,
+  "nine_looks_448": 119.54
+ },
+ "dinov3": {
+  "look_224": 6.83,
+  "look_448": 15.08,
+  "nine_looks_224": 29.74,
+  "nine_looks_448": 114.45
+ },
+ "clip": {
+  "look_224": 5.56,
+  "look_448": 12.95,
+  "nine_looks_224": 22.61,
+  "nine_looks_448": 88.45
+ },
+ "siglip2": {
+  "look_224": 6.11,
+  "look_448": 13.92,
+  "nine_looks_224": 25.87,
+  "nine_looks_448": 99.69
+ },
+ "dinov2l": {
+  "look_224": 16.51,
+  "look_448": 46.82,
+  "nine_looks_224": 85.22,
+  "nine_looks_448": 366.68
+ },
+ "dinov3l": {
+  "look_224": 15.76,
+  "look_448": 41.59,
+  "nine_looks_224": 86.28,
+  "nine_looks_448": 335.18
+ },
+ "clipl": {
+  "look_224": 15.34,
+  "look_448": 45.06,
+  "nine_looks_224": 85.61,
+  "nine_looks_448": 356.97
+ },
+ "siglip2so": {
+  "look_224": 20.74,
+  "look_448": 79.17,
+  "nine_looks_224": 134.92,
+  "nine_looks_448": 674.29
+ }
+}
