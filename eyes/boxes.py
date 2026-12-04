@@ -74,10 +74,66 @@ def crop_labels(frames: pd.DataFrame, det: dict, cover: float = 0.5, conf: float
     return out
 
 
-def mixture_votes(log_q: np.ndarray, log_pi: np.ndarray) -> np.ndarray:
-    """Crop votes l(y) = log(q(y|c)/pi(y) + q(empty|c)), derived in the module docstring.
+def mixture_votes(log_q: np.ndarray, log_pi: np.ndarray, log_beta=0.0) -> np.ndarray:
+    """Crop votes l(y) = log(q(y|c)/pi(y) + beta_y q(empty|c)), derived in the module docstring.
 
-    log_q is log q(s|c) over the K species plus 'empty' as the last column.
+    log_q is log q(s|c) over the K species plus 'empty' as the last column. log_beta is 0 when an
+    empty crop says nothing about y (iWildCam). On DDR it comes from lesion_terms.
     """
     K = log_q.shape[-1] - 1
-    return np.logaddexp(log_q[..., :K] - log_pi, log_q[..., K:])
+    return np.logaddexp(log_q[..., :K] - log_pi, log_q[..., K:] + log_beta)
+
+
+def lesion_terms(content: np.ndarray, grade: np.ndarray, crop_y: np.ndarray, K: int, a0: float = 0.01):
+    """The two terms of the DDR vote (docs/ddr_protocol.md), as (log_pi, log_beta) for mixture_votes.
+
+    On DDR the share of crops with a lesion depends on the grade, so a crop without one is evidence
+    for a healthy eye. With a_y = P(crop has a lesion | grade y), Bayes' rule gives
+
+        l(y) = log( a_y q(y|c) / pi_y + (1 - a_y) q(empty|c) / pi_empty )
+
+    where pi_y and pi_empty are the label shares the classifier was trained with. With A = 1 - pi_empty
+    and pi_y = A pi(y | lesion) this is, up to a constant, log( alpha_y q(y|c)/pi(y | lesion) + beta_y q(empty|c) ),
+    alpha_y = a_y / A and beta_y = (1 - a_y) / (1 - A). alpha_y is folded into log_pi.
+
+    content (n, 9) and grade (n,) are the crop labels (1 lesion, 0 none, -1 unused) and grades of the masked
+    train photos, crop_y (m,) the labels the classifier was trained with (K means empty).
+    """
+    a = np.full(K, a0)
+    for y in range(1, K):
+        c = content[grade == y]
+        a[y] = ((c == 1).sum() + 1.0) / ((c >= 0).sum() + 2.0)
+    A = float(np.mean(crop_y < K))
+    n = np.bincount(crop_y[crop_y < K], minlength=K) + 1.0
+    return np.log(n / n.sum()) - np.log(a / A), np.log((1 - a) / (1 - A))
+
+
+def lesion_labels(frames: pd.DataFrame, mask_root: str | Path, min_share: float = 0.0005) -> tuple[np.ndarray, np.ndarray]:
+    """(N, 9) crop labels of the DDR photos and an (N,) flag for the photos that have masks.
+
+    1 if at least min_share of the crop's pixels are lesion (hard or soft exudate, hemorrhage or
+    microaneurysm), 0 if none is, -1 if unused. All crops of a grade 0 train photo are 0. Masks are
+    read for photos of the grading train set only.
+    """
+    from PIL import Image
+
+    root = Path(mask_root)
+    files: dict[str, list[Path]] = {}
+    for p in root.glob("*/*/*.tif"):
+        files.setdefault(p.stem, []).append(p)
+    crops = boxes()[1:]
+    out = np.full((len(frames), 9), -1, dtype=np.int8)
+    masked = np.zeros(len(frames), bool)
+    train = (frames["split"] == "train").values
+    out[train & (frames["y_clip"].values == 0)] = 0
+    for n in np.flatnonzero(train):
+        paths_ = files.get(Path(frames["path"].iloc[n]).stem)
+        if not paths_:
+            continue
+        m = np.any([np.asarray(Image.open(p).convert("L")) > 0 for p in sorted(paths_)], axis=0)
+        h, w = m.shape
+        share = np.array([m[int(round(y0 * h)):int(round(y1 * h)), int(round(x0 * w)):int(round(x1 * w))].mean()
+                          for x0, y0, x1, y1 in crops])
+        out[n] = np.where(share >= min_share, 1, np.where(share == 0, 0, -1))
+        masked[n] = True
+    return out, masked

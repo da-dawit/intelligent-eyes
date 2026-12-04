@@ -41,6 +41,7 @@ class Clip:
                                         # read only after the look is taken (reliability in R)
     sigma2_crop: np.ndarray | None = None  # (T, 9) prediction error variance of eq. (2) for each crop.
                                            # None means one shared sigma2 (model.sigma2)
+    vote_empty: np.ndarray | None = None   # (K,) vote of a look that shows nothing. None means 0 for every species
     start: float = 0.0                  # time of the first and last frame in hours (visit memory)
     end: float = 0.0
 
@@ -167,14 +168,14 @@ def candidate_terms(clip: Clip, model: Model, S: list[int], L: list[int], C: lis
 
 
 def eig_mixture(p: np.ndarray, c: np.ndarray, implied: np.ndarray, correction: np.ndarray, v: np.ndarray,
-                p_animal: np.ndarray, mu_animal: np.ndarray, gated: bool = False) -> np.ndarray:
+                p_animal: np.ndarray, mu_animal: np.ndarray, gated: bool = False, vote_empty=0.0) -> np.ndarray:
     """EIG of a look whose vote has two branches.
 
     Either the crop shows the animal (probability p_animal, predicted vote mu_animal) or
-    only background (vote 0, see eyes/boxes.py). Then
+    only background (vote vote_empty, 0 on iWildCam, see eyes/boxes.py). Then
 
         EIG = p_animal EIG(m_A, v) + (1 - p_animal) EIG(m_B, v)
-        m_A = c (mu_animal + correction - implied),   m_B = c (correction - implied)
+        m_A = c (mu_animal + correction - implied),   m_B = c (vote_empty + correction - implied)
 
     Splitting E[KL] over the two branches is exact. Each branch uses the closed form of eq. (3).
     With gated fusion a background look is left out of eq. (1), so that branch adds nothing
@@ -184,7 +185,7 @@ def eig_mixture(p: np.ndarray, c: np.ndarray, implied: np.ndarray, correction: n
     eig_a = p_animal * eig_closed_form(p, m_a, v)
     if gated:
         return eig_a
-    m_b = c[:, None] * (correction - implied)
+    m_b = c[:, None] * (vote_empty + correction - implied)
     return eig_a + (1 - p_animal) * eig_closed_form(p, m_b, v)
 
 
@@ -308,7 +309,8 @@ def run(clip: Clip, model: Model, rule: str = "eig", budget: int = 2, eps: float
             fk = [(i // N_POS, i % N_POS - 1) for i in C]
             pa = np.array([clip.p_animal[f, k] for f, k in fk])
             mu_a = np.stack([clip.mu_animal[f, k] for f, k in fk])
-            value = eig_mixture(p, c, implied, corr, v, pa, mu_a, gated=clip.gate is not None or model.kappa > 0)
+            value = eig_mixture(p, c, implied, corr, v, pa, mu_a, gated=clip.gate is not None or model.kappa > 0,
+                                vote_empty=0.0 if clip.vote_empty is None else clip.vote_empty)
         elif rule == "eig_mc":
             value, _ = eig_monte_carlo(s, m, v, n_mc, rng)
         elif rule == "random":

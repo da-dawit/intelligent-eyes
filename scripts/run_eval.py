@@ -23,7 +23,7 @@ import pandas as pd
 
 from eyes import paths
 from eyes.belief import scores, softmax
-from eyes.boxes import crop_labels, load_detections, mixture_votes
+from eyes.boxes import crop_labels, lesion_labels, lesion_terms, load_detections, mixture_votes
 from eyes.cache import load_features
 from eyes.classifier import fit_temperature, train_probe
 from eyes.controller import Clip, Model, enters, glance_indices, observed_R, run
@@ -54,7 +54,7 @@ def heldout_cameras(train: pd.DataFrame, frac: float, rng) -> set:
     return set(held)
 
 
-def votes_for(rows, feats, probe_g, probe_c, log_prior, log_pi_crop=None, shape=(0.0, 1.0)):
+def votes_for(rows, feats, probe_g, probe_c, log_prior, log_pi_crop=None, shape=(0.0, 1.0), log_beta=0.0):
     """(N, 10, K) votes: glance then the 9 crops, l = log q - log pi.
 
     If the crop classifier has an extra 'empty' class (log_pi_crop given), crop votes are
@@ -72,7 +72,7 @@ def votes_for(rows, feats, probe_g, probe_c, log_prior, log_pi_crop=None, shape=
     else:
         eps, gain = shape
         K = lc.shape[-1] - 1
-        lc = gain * mixture_votes(lc, np.log((1 - eps) * np.exp(log_pi_crop) + eps / K))
+        lc = gain * mixture_votes(lc, np.log((1 - eps) * np.exp(log_pi_crop) + eps / K), log_beta)
     return np.concatenate([lg[:, None], lc], axis=1).astype(np.float32)
 
 
@@ -141,7 +141,7 @@ def where_features(frames, feats):
     return np.stack(cues, axis=2)
 
 
-def predictor_inputs(rows, feats, preview=None):
+def predictor_inputs(rows, feats, preview=None, log_beta=0.0):
     """[u_bar_fk ; g_f] for the 9 crops of each frame -> (N * 9, 2D), or (N * 9, 2D + K) with a preview.
 
     preview: optional (probe_u, log_pi_crop, where). probe_u classifies a crop's preview
@@ -158,7 +158,7 @@ def predictor_inputs(rows, feats, preview=None):
         probe_u, log_pi_crop, where = preview
         x = u if where is None else np.concatenate([u, where[rows]], axis=2)
         lq = probe_u.log_probs(x.reshape(N * 9, -1)).reshape(N, 9, -1)
-        parts.append(mixture_votes(lq, log_pi_crop).astype(np.float32))
+        parts.append(mixture_votes(lq, log_pi_crop, log_beta).astype(np.float32))
     return np.concatenate(parts, axis=2).reshape(N * 9, -1)
 
 
@@ -190,7 +190,8 @@ def visit_pairs(df, times):
     return (c["y_clip"] == g["y_clip"].shift()).values[ok], (c["start"] - g["end"].shift()).clip(lower=0).values[ok]
 
 
-def build_clips(df, votes, mu, thumbs, attn=None, branch=None, gate=None, q_empty=None, sigma2_crop=None, times=None):
+def build_clips(df, votes, mu, thumbs, attn=None, branch=None, gate=None, q_empty=None, sigma2_crop=None, times=None,
+                vote_empty=None):
     """Group consecutive frame rows of `df` (positional, aligned with the arrays) into Clips.
 
     look_scores: 'motion' (B4) from thumbnails; 'attention' (B3) when the cache has it.
@@ -213,7 +214,7 @@ def build_clips(df, votes, mu, thumbs, attn=None, branch=None, gate=None, q_empt
                           mu_animal=None if branch is None else branch[1][idx],
                           gate=None if gate is None else gate[idx],
                           q_empty=None if q_empty is None else q_empty[idx],
-                          sigma2_crop=None if sigma2_crop is None else sigma2_crop[idx],
+                          sigma2_crop=None if sigma2_crop is None else sigma2_crop[idx], vote_empty=vote_empty,
                           **({} if times is None else dict(start=float(times.at[cid, "start"]), end=float(times.at[cid, "end"])))))
     return clips
 
@@ -276,6 +277,11 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         species = yc[use] < K
         animal = np.bincount(yc[use][species], weights=None if crop_w is None else (crop_w / crop_w.mean())[use][species], minlength=K) + 1.0
         log_pi_crop = np.log(animal / animal.sum())
+    log_beta = 0.0
+    if args.crop_labels == "lesions":                       # an empty crop is evidence too (docs/ddr_protocol.md)
+        m = args.masked[fit_df["row"].values]
+        log_pi_crop, log_beta = lesion_terms(content[fit_df["row"].values][m], fit_df["label"].values[m], yc[use], K)
+    vote_empty = log_beta if args.crop_labels == "lesions" else None
     if len(use) > args.max_crop_rows:
         use = rng.choice(use, args.max_crop_rows, replace=False)
     probe_c = train_probe(Xc[use].astype(np.float32), yc[use], n_out, seed=seed, weight_decay=args.probe_wd,
@@ -309,7 +315,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     if content is not None and args.vote_shape == "fit":
         shape, shape_table = choose_vote_shape(held_df, feats, probe_g, probe_c, log_prior, log_pi_crop, seed,
                                                gate=gate_fit_h)
-    votes_h = votes_for(hr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape)
+    votes_h = votes_for(hr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta)
     preview = None
     if args.predictor in ("preview", "preview_where"):
         if content is None:
@@ -325,7 +331,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         lu_h = probe_u.logits(preview_x(hr))
         probe_u.temperature = fit_temperature(lu_h[ok_c], yh_c[ok_c])
         preview = (probe_u, log_pi_crop, where)
-    Xh = predictor_inputs(hr, feats, preview)
+    Xh = predictor_inputs(hr, feats, preview, log_beta)
     Yh = votes_h[:, 1:].reshape(-1, K)
     groups = np.repeat(held_df["camera"].values, 9)
     pred = fit_ridge(Xh, Yh, groups, seed=seed)
@@ -356,7 +362,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     held_df = held_df.reset_index(drop=True)
     branch_h = animal_branch(hr, feats, preview, shape, probe_w) if preview is not None else None
     held_clips = build_clips(held_df, votes_h, mu_h, feats["thumb"][hr], branch=branch_h, gate=gate_h,
-                             q_empty=q_h, sigma2_crop=s2_h, times=args.times)
+                             q_empty=q_h, sigma2_crop=s2_h, times=args.times, vote_empty=vote_empty)
     r_clips = held_clips if args.fusion != "soft" else build_clips(held_df, votes_h, mu_h, feats["thumb"][hr],
                                                                     branch=branch_h, gate=gate_fit_h)
     lam, nll_table = choose_shrinkage(r_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
@@ -397,9 +403,9 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
 
     # test clips
     tr = test_df["row"].values
-    votes_t = votes_for(tr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape)
+    votes_t = votes_for(tr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta)
     mu_t = np.zeros_like(votes_t)
-    Xt = predictor_inputs(tr, feats, preview)
+    Xt = predictor_inputs(tr, feats, preview, log_beta)
     mu_t[:, 1:] = pred.predict(Xt).reshape(len(tr), 9, K)
     s2_t = varp.predict(Xt).reshape(len(tr), 9) if varp is not None else None
     test_df = test_df.reset_index(drop=True)
@@ -407,7 +413,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     q_t = crop_q_empty(tr, feats, probe_c, K) if q_h is not None else None
     gate_t = q_t < 0.5 if gate_h is not None else None
     clips = build_clips(test_df, votes_t, mu_t, feats["thumb"][tr], feats["attn"][tr] if "attn" in feats else None,
-                        branch=branch_t, gate=gate_t, q_empty=q_t, sigma2_crop=s2_t, times=args.times)
+                        branch=branch_t, gate=gate_t, q_empty=q_t, sigma2_crop=s2_t, times=args.times, vote_empty=vote_empty)
     if args.dump:                       # save the fitted model and some test clips (for videos), skip the methods
         keep = set(args.dump_clips.split(",")) if args.dump_clips else None
         with open(args.dump, "wb") as fh:
@@ -533,7 +539,9 @@ def main():
     ap.add_argument("--heldout-frac", type=float, default=0.10)
     ap.add_argument("--max-crop-rows", type=int, default=300_000)
     ap.add_argument("--ranking-clips", type=int, default=1000)
-    ap.add_argument("--crop-labels", choices=["clip", "boxes"], default="clip")
+    ap.add_argument("--crop-labels", choices=["clip", "boxes", "lesions"], default="clip",
+                    help="clip: every crop gets the label of its clip. boxes: animal boxes (iWildCam). lesions: lesion masks (DDR)")
+    ap.add_argument("--masks", default=str(paths.DATA / "raw" / "ddr" / "lesion_segmentation" / "annotations"))
     ap.add_argument("--dump", default="", help="save the fitted model and test clips to this pickle, then stop")
     ap.add_argument("--dump-clips", default="", help="comma-separated clip ids to save with --dump (default: all)")
     ap.add_argument("--crop-effect", choices=["none", "fit"], default="none",
@@ -580,13 +588,16 @@ def main():
     print(f"{args.dataset}/{name}: {len(frames)} frames, {frames['clip_id'].nunique()} clips, "
           f"{(~frames['ok']).sum()} unreadable frames, high-res B1: {'yes' if hires is not None else 'no'}")
     content, tag = None, name
-    if args.crop_labels == "boxes":
-        content = crop_labels(frames, load_detections(args.md))
-        tag = (f"{name}-boxes" + {"ridge": "", "preview": "-preview", "preview_where": "-where"}[args.predictor]
+    if args.crop_labels != "clip":
+        if args.crop_labels == "boxes":
+            content = crop_labels(frames, load_detections(args.md))
+        else:
+            content, args.masked = lesion_labels(frames, args.masks)
+        tag = (f"{name}-{args.crop_labels}" + {"ridge": "", "preview": "-preview", "preview_where": "-where"}[args.predictor]
                + ("-shaped" if args.vote_shape == "fit" else "") + ("-gated" if args.fusion == "gated" else "") + ("-tau" if args.crop_effect == "fit" else "")
                + ("-soft" if args.fusion == "soft" else "") + ("-rel" if args.reliability == "fit" and args.fusion != "soft" else "")
                + ("-het" if args.pred_var == "het" else ""))
-        print(f"crop labels from boxes: {np.mean(content == 1):.1%} animal, {np.mean(content == 0):.1%} empty, "
+        print(f"crop labels from {args.crop_labels}: {np.mean(content == 1):.1%} animal or lesion, {np.mean(content == 0):.1%} empty, "
               f"{np.mean(content == -1):.1%} unusable")
     tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "")
     if args.dev:
