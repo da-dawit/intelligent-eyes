@@ -90,17 +90,17 @@ def clip_times(metadata_csv: str | Path, frames: pd.DataFrame) -> pd.DataFrame:
     return h.groupby(frames["clip_id"]).agg(start="min", end="max")
 
 
-def build_ddr(root: str | Path, max_clips: dict | None = None, seed: int = 0) -> tuple[pd.DataFrame, dict]:
+def build_ddr(root: str | Path, max_clips: dict | None = None, seed: int = 0, splits=("train", "test")) -> tuple[pd.DataFrame, dict]:
     """Frame table of one-frame clips from the DDR grading set. Grade 5 (ungradable) is dropped.
 
     Expects root/<folder>/{train,valid,test}.txt with lines '<file> <grade>' and the
     images in root/<folder>/<split>/, where <folder> is DR_grading (the Hugging Face copy)
-    or DDR_grading (the original archive). 'valid' is not used (fitting uses 10% of train).
+    or DDR_grading (the original archive). 'valid' is only read when it is in `splits` (docs/ddr_protocol_2.md).
     """
     folder = next(f for f in ("DR_grading", "DDR_grading") if (Path(root) / f).is_dir())
     root = Path(root) / folder
     rows = []
-    for split in ("train", "test"):
+    for split in splits:
         lab = pd.read_csv(root / f"{split}.txt", sep=r"\s+", header=None, names=["file", "grade"])
         lab = lab[lab["grade"] != 5]
         if max_clips and max_clips.get(split):

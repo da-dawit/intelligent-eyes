@@ -246,7 +246,9 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     held_cams = heldout_cameras(train, args.heldout_frac, rng)
     fit_df = train[~train["camera"].isin(held_cams)]
     dev_cams = set()
-    if args.dev:                          # another 10% of training cameras stands in for the test set
+    if args.held == "valid":
+        held_cams, fit_df = set(), train
+    elif args.dev:                        # another 10% of training cameras stands in for the test set
         dev_cams = heldout_cameras(fit_df, args.heldout_frac / (1 - args.heldout_frac), rng)
         fit_df = fit_df[~fit_df["camera"].isin(dev_cams)]
     classes = np.sort(fit_df["y_clip"].unique())
@@ -254,8 +256,17 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     K = len(classes)
     frames = frames.assign(label=frames["y_clip"].map(to_idx).fillna(-1).astype(int))
     held_df = frames[(frames["split"] == "train") & frames["camera"].isin(held_cams) & (frames["label"] >= 0)]
+    if args.held == "valid":              # the official validation photos fit the scalars (docs/ddr_protocol_2.md)
+        val = frames[(frames["split"] == "valid") & (frames["label"] >= 0)]
+        held_df = val
+        if args.dev:                      # one random half fits them, the other half is evaluated
+            half = rng.permutation(val["clip_id"].unique())
+            first = set(half[: len(half) // 2])
+            held_df = val[val["clip_id"].isin(first)]
     test_all = frames[frames["split"] == "test"]
-    if args.dev:
+    if args.held == "valid" and args.dev:
+        test_all = val[~val["clip_id"].isin(first)]
+    elif args.dev:
         test_all = frames[(frames["split"] == "train") & frames["camera"].isin(dev_cams)]
     test_df = test_all[test_all["label"] >= 0]
     fit_df = frames.loc[fit_df.index]
@@ -583,6 +594,8 @@ def main():
     ap.add_argument("--calibrate", action="store_true",
                     help="one output temperature per method, fitted on the held-out cameras. Changes the reported "
                          "probabilities only, never a prediction")
+    ap.add_argument("--held", choices=["train", "valid"], default="train",
+                    help="photos that fit the scalars: 10%% of train, or the official validation set (DDR)")
     ap.add_argument("--dev", action="store_true",
                     help="evaluate on another 10%% of training cameras instead of the test set (to choose variants)")
     ap.add_argument("--quick", action="store_true", help="only the methods needed to compare variants")
@@ -625,6 +638,8 @@ def main():
         print(f"crop labels from {args.crop_labels}: {np.mean(content == 1):.1%} animal or lesion, {np.mean(content == 0):.1%} empty, "
               f"{np.mean(content == -1):.1%} unusable")
     tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-ep{args.probe_epochs}" if args.probe_epochs != 25 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "") + ("-cal" if args.calibrate else "")
+    if args.held == "valid":
+        tag += "-val"
     if args.dev:
         tag += "-dev"
     for seed in args.seeds:
