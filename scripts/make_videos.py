@@ -7,21 +7,26 @@
     python scripts/make_videos.py --baselines final_dinov2.pkl --baseline-clips ID,ID,...
     python scripts/make_videos.py --encoders clip=final_clip.pkl,siglip2=...,dinov2=...,dinov3=... --encoder-clips ID,...
     python scripts/make_videos.py --gallery final_dinov2.pkl --gallery-clips ID,ID,...
+    python scripts/make_videos.py --visits final_dinov2.pkl --visit-fit fit.json --visit-clips ID+ID+ID,ID+ID,...
 
 Every video replays the controller step by step with the fitted model, so each look and each belief
-shown is the one the method computes. There are five kinds. All but the teaser are listed in order in
+shown is the one the method computes. There are six kinds. All but the teaser are listed in order in
 a text file that the page reads:
     compare_<clip>.mp4   as proposed | final method, side by side                 (videos.txt)
     teaser.mp4           the final method alone, larger
     baselines_<clip>.mp4 random | motion | attention | EIG looks on one clip      (baselines.txt)
     encoders_<clip>.mp4  the final method with each of the four encoders           (encoders.txt)
     gallery_<clip>.mp4   the final method with the stopping rule (0-4 looks)       (gallery.txt)
+    visit_<clip>.mp4     clips in a row at one camera, without | with visit memory (visits.txt)
 
 Nothing is written on the footage itself. A step tracker sits above it and a filmstrip below it (faded
 frames are not glanced yet, boxes mark where the looks went). The belief over species is under it or
 beside it. The species rows stay fixed for a whole video, so only the bars move. Needs ffmpeg.
 """
 import argparse
+import dataclasses
+import json
+import lzma
 import pickle
 import subprocess
 import sys
@@ -36,6 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from eyes import paths  # noqa: E402
 from eyes.controller import run  # noqa: E402
 from eyes.geometry import boxes  # noqa: E402
+from eyes.memory import VisitCurve, VisitMemory  # noqa: E402
 
 FPS = 24
 BG, INK, MUTED, FAINT, TRACK = (255, 255, 255), (33, 37, 41), (108, 117, 125), (200, 205, 210), (233, 236, 239)
@@ -456,9 +462,92 @@ def ids(arg):
     return [c for c in arg.split(",") if c]
 
 
+def load_dump(path):
+    """A dump of run_eval.py, as it is or compressed."""
+    return pickle.load(lzma.open(path, "rb") if str(path).endswith(".xz") else open(path, "rb"))
+
+
+VISIT_SIZE = (1360, 760)
+
+
+def visit_panels(clips, model, curve, gamma, rule, data, names, remember, camera):
+    """One Panel per clip, for one camera in time order. Panel.prior is the belief the clip starts from.
+
+    camera holds all clips of the camera. The memory runs through the ones before the video too, as in the test run."""
+    mem, shown = VisitMemory(model.log_prior, curve, gamma), {c.clip_id for c in clips}
+    out = []
+    for c in sorted(camera, key=lambda c: (c.end, c.start, c.clip_id)):
+        if c.end > clips[-1].end or (c.clip_id not in shown and not remember):
+            continue
+        lp = mem.prior(c.start) if remember else model.log_prior
+        same = float(curve.visit(c.start - mem.end)) if remember and mem.p is not None else None
+        if c.clip_id not in shown:
+            mem.update(run(c, dataclasses.replace(model, log_prior=lp), rule, budget=2).p, lp, c.end)
+            continue
+        t = trajectory(c, dataclasses.replace(model, log_prior=lp), rule)
+        if remember:
+            mem.update(t["p"][-1], lp, c.end)
+        q = Panel("With visit memory" if remember else "Without memory", BLUE if remember else ORANGE, t, data.frames(c.clip_id), names, c.label, rows=3)
+        q.prior, q.same_visit = np.exp(lp - lp.max()) / np.exp(lp - lp.max()).sum(), same
+        out.append(q)
+    return out
+
+
+def visit_frame(panels, states, n, gaps, right):
+    """Footage and beliefs of clip n for both versions, with the clips of the visit and the results so far on top."""
+    canvas = Image.new("RGB", VISIT_SIZE, BG)
+    d = ImageDraw.Draw(canvas)
+    labels = ["clip 1"] + [f"{g:.0f} min later" if g >= 1 else f"{60 * g:.0f} s later" if g > 1 / 60 else "right after" for g in gaps]
+    tracker(d, n, labels, VISIT_SIZE[0] / 2, 34, size=20, max_w=VISIT_SIZE[0] - 60)
+    for i, (p, st) in enumerate(zip(panels, states)):
+        x = 24 + i * (640 + 32)
+        h = cell(canvas, d, p, st, x, 70, 640, 360)
+        done = right[i][: n + (st.verdict is not None)]
+        d.text((x, 70 + h + 22), f"right so far: {sum(done)} of {len(done)}" if done else "right so far:", font=font(20), fill=MUTED, anchor="lm")
+        for j, ok in enumerate(done):
+            mark(d, ok, x + 200 + 30 * j, 70 + h + 22)
+        if p.same_visit is not None:
+            d.text((x + 640, 70 + h + 22), f"P(still the same visit) = {p.same_visit:.2f}", font=font(20), fill=MUTED, anchor="rm")
+    return canvas
+
+
+def make_visits(args, data, out):
+    """Clips in a row at one camera. Both versions see the same clips, the right one starts each from what it remembers."""
+    D, fit = load_dump(args.visits), json.load(open(args.visit_fit))
+    names, by_id = data.names(D), {c.clip_id: c for c in D["clips"]}
+    curve = VisitCurve(**fit["visit_curve"])
+    made = []
+    for group in ids(args.visit_clips):
+        clips = sorted((by_id[c] for c in group.split("+")), key=lambda c: (c.end, c.start, c.clip_id))
+        camera = [c for c in D["clips"] if c.camera == clips[0].camera]
+        sides = [visit_panels(clips, D["model"], curve, fit["gamma"], D["rule"], data, names, r, camera) for r in (False, True)]
+        every = [q for side in sides for q in side]                                           # the same species rows everywhere
+        best = np.max([np.max(np.stack(q.t["p"]), axis=0) for q in every], axis=0)
+        rows = list(dict.fromkeys([c.label for c in clips] + [q.t["pred"] for q in every] + [int(k) for k in np.argsort(-best)]))[:5]
+        for q in every:
+            q.rows = rows
+        right = [[q.t["pred"] == q.label for q in side] for side in sides]
+        gaps = [60 * max(b.start - a.end, 0.0) for a, b in zip(clips, clips[1:])]
+
+        def frames():
+            for n in range(len(clips)):
+                pair = [side[n] for side in sides]
+                for i, st in enumerate(timeline(pair, len(pair[0].frames))):
+                    for q, x in zip(pair, st):                           # before the glance is done the bars show the prior
+                        if x.step == 0:
+                            a = 0.0 if x.p is None else float(np.clip(x.p.sum(), 0, 1))
+                            x.p = (1 - a) * q.prior + a * q.t["p"][0]
+                    if i % 2 == 0 or st[0].verdict is not None:          # twice as fast as the other videos
+                        yield visit_frame(pair, st, n, gaps, right)
+        first = clips[0].clip_id
+        write_mp4(frames(), VISIT_SIZE, out / f"visit_{first}.mp4", 60, crf=22)
+        made.append(f"visit_{first}.mp4\t{sci(names[clips[0].label])}\t{len(clips)}\t{sum(right[0])}\t{sum(right[1])}\t{sum(gaps):.0f}")
+    (out / "visits.txt").write_text("\n".join(made) + "\n")     # file, species, clips, right without and with memory, minutes
+
+
 def make_compare(args, data, out):
     """As proposed | final on clips where the final eyes are right and the proposed ones wrong, then the teaser."""
-    A, B = pickle.load(open(args.proposed, "rb")), pickle.load(open(args.final, "rb"))
+    A, B = load_dump(args.proposed), load_dump(args.final)
     names_a, names_b = data.names(A), data.names(B)
     clips_a = {c.clip_id: c for c in A["clips"]}
     done = []
@@ -498,7 +587,7 @@ def make_compare(args, data, out):
 
 def make_baselines(args, data, out):
     """Random, motion, attention and EIG looks on the same clip, same fitted model, 2 looks each."""
-    D = pickle.load(open(args.baselines, "rb"))
+    D = load_dump(args.baselines)
     names, clips = data.names(D), {c.clip_id: c for c in D["clips"]}
     made = []
     for cid in ids(args.baseline_clips):
@@ -515,7 +604,7 @@ def make_baselines(args, data, out):
 
 def make_encoders(args, data, out):
     """The final method with each encoder on the same clip (each encoder has its own fitted model)."""
-    dumps = {k: pickle.load(open(v, "rb")) for k, v in (kv.split("=") for kv in args.encoders.split(","))}
+    dumps = {k: load_dump(v) for k, v in (kv.split("=") for kv in args.encoders.split(","))}
     made = []
     for cid in ids(args.encoder_clips):
         frames, panels = data.frames(cid), []
@@ -533,7 +622,7 @@ def make_encoders(args, data, out):
 
 def make_gallery(args, data, out):
     """The final method with the stopping rule (up to 4 looks), one card per clip."""
-    D = pickle.load(open(args.gallery, "rb"))
+    D = load_dump(args.gallery)
     names, clips = data.names(D), {c.clip_id: c for c in D["clips"]}
     made = []
     for cid in ids(args.gallery_clips):
@@ -562,6 +651,9 @@ def main():
     ap.add_argument("--encoder-clips", default="")
     ap.add_argument("--gallery", default="", help="dump of the final method: stopping-rule cards")
     ap.add_argument("--gallery-clips", default="")
+    ap.add_argument("--visits", default="", help="dump of the final method with every clip: visit memory videos")
+    ap.add_argument("--visit-fit", default="", help="fit.json of the same run (visit curve and gamma)")
+    ap.add_argument("--visit-clips", default="", help="clips of one camera joined by +, groups separated by commas")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -574,6 +666,8 @@ def main():
         make_encoders(args, data, out)
     if args.gallery:
         make_gallery(args, data, out)
+    if args.visits:
+        make_visits(args, data, out)
 
 
 if __name__ == "__main__":

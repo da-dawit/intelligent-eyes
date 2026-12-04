@@ -9,9 +9,11 @@ cameras are the same for every seed, so one resample is used for all of them).
 import argparse
 import json
 import re
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.metrics import f1_score
 
 from eyes import paths
 
@@ -19,11 +21,11 @@ PAIRS = [("dinov2", "dinov2l"), ("dinov3", "dinov3l"), ("clip", "clipl"), ("sigl
 NAMES = {"dinov2": "DINOv2", "dinov3": "DINOv3", "clip": "CLIP", "siglip2": "SigLIP 2"}
 METHODS = {"glance": "glance only", "random_b2": "2 random looks", "motion_b2": "2 looks by motion", "attention_b2": "2 looks by attention",
            "eyesmix_b2": "2 looks by EIG", "eyesmix_stop": "EIG decides how many", "all9": "every crop"}
-THRESH = dict(gain=2.0, beats_random=1.0, recovered=2 / 3, spearman=0.3, ece=0.05)
+THRESH = dict(gain=2.0, beats_random=1.0, recovered=2 / 3, near=3 / 4, spearman=0.3, ece=0.05)
 
 
-def runs_of(tag, dev):
-    d = paths.RESULTS / "iwildcam" / (tag + ("-dev" if dev else ""))
+def runs_of(tag, dev, root=None):
+    d = (root or paths.RESULTS) / "iwildcam" / (tag + ("-dev" if dev else ""))
     return {int(re.search(r"seed(\d+)", str(f)).group(1)): pd.read_csv(f) for f in sorted(d.glob("seed*/clips.csv.gz"))}
 
 
@@ -65,14 +67,40 @@ def ece(runs, method, bins=15):
     return float(np.mean(out))
 
 
+def near_best(tag, dev):
+    """Metric 4: information of the greedy pair over the best pair, mean over the clips where some pair is informative."""
+    d = paths.RESULTS / "iwildcam" / (tag + ("-dev" if dev else ""))
+    r = [pd.read_csv(f) for f in sorted(d.glob("seed*/pairs.csv.gz"))]
+    r = [x[x.f_best > 1e-6] for x in r if "f_best" in x]
+    return np.mean([(x.f_greedy / x.f_best).mean() for x in r]) if r else np.nan
+
+
+def macro_f1(runs, method):
+    return 100 * np.mean([f1_score(d.label, d.pred, average="macro", labels=np.unique(d.label), zero_division=0) for d in (df[df.method == method] for df in runs.values())])
+
+
 def spearman(tag, dev):
     d = paths.RESULTS / "iwildcam" / (tag + ("-dev" if dev else ""))
     r = [pd.read_csv(f) for f in sorted(d.glob("seed*/ranking.csv"))]
     return np.mean([x["closed_vs_realised"].mean() for x in r]), np.mean([x["rule_vs_realised"].mean() for x in r])
 
 
+def history(root):
+    """The method as proposed and the midpoint method (runs of the midpoint, in the repo's results folder) next to the final one."""
+    out = ["## From the proposal to the final method, accuracy (%) with two looks on the same test clips\n", "| | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
+    acc = lambda runs, m: f"{table(runs, m).groupby('seed').ok.mean().mean():.1f}" if runs and len(table(runs, m)) else "n/a"
+    new = {g: runs_of(f"{g}_{l}-boxes-preview-gated-mem-bal1-cal", False) for g, l in PAIRS}
+    old, mid = ({g: runs_of(g + x, False, root) for g, _ in PAIRS} for x in ("", "-boxes-preview-gated-tau"))
+    for name, R, m in (("glance only, midpoint", old, "glance"), ("as proposed", old, "eyes_b2"), ("midpoint method", mid, "eyesmix_b2"), ("glance only, final heads", new, "glance"),
+                       ("final method without memory", new, "eyesmix_b2"), ("final method", new, "eyesmix_b2_mem")):
+        out.append(f"| {name} | " + " | ".join(acc(R[g], m) for g, _ in PAIRS) + " |")
+    d = [fmt(diff(new[g], "eyesmix_b2_mem", mid[g], "eyesmix_b2")) if new[g] and mid[g] else "n/a" for g, _ in PAIRS]
+    return out + ["| **final - midpoint method**, points | " + " | ".join(d) + " |", ""]
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--midpoint", default="", help="results folder of the midpoint runs, adds the table from the proposal to the final method")
     ap.add_argument("--dev", action="store_true")
     ap.add_argument("--latency", default="")
     args = ap.parse_args()
@@ -103,6 +131,8 @@ def main():
         E = runs_of(tag("-boxes-preview-gated-tau-mem-bal1-cal"), args.dev)     # the shared error helps when every crop is used
         if E and len(table(E, "all9")):
             out.append(f"| every crop, with the shared error (its best version) | {acc(E, 'all9'):.1f} | {acc(E, 'all9_mem'):.1f} | | |" + (" |" if lat else ""))
+        out.append("\nMacro-F1 (%) over the species of the test clips: " + ", ".join(
+            f"{name} {macro_f1(F, m):.1f} ({macro_f1(F, m + '_mem'):.1f} with memory)" for m, name in (("glance", "glance only"), ("eyesmix_b2", "2 looks by EIG"))) + ".")
         out += ["", "| difference in points [95% over cameras] | no memory | with visit memory |", "|---|---|---|"]
         for a, b, name in (("eyesmix_b2", "glance", "EIG, 2 looks, against glance only"), ("eyesmix_b2", "random_b2", "EIG against random"),
                            ("eyesmix_b2", "motion_b2", "EIG against motion"), ("eyesmix_b2", "attention_b2", "EIG against attention"),
@@ -123,11 +153,12 @@ def main():
             mem = len(table(R, m + "_mem")) > 0
             out.append(f"| {name} | {acc(R, m):.1f} | {fmt(diff(R, m, F, 'eyesmix_b2'))} | " + (f"{acc(R, m + '_mem'):.1f} | {fmt(diff(R, m + '_mem', F, 'eyesmix_b2_mem'))} |" if mem else "not run | |"))
         out.append("")
+        near = near_best(tag("-boxes-preview-gated-mem-bal1-cal"), args.dev)
         sp, sp_rule = spearman(tag("-boxes-preview-gated-mem-bal1-cal"), args.dev)
         for x in ("", "_mem"):
             e, gl, ra, al = (acc(F, m + x) for m in ("eyesmix_b2", "glance", "random_b2", "all9"))
             metrics[x].append(dict(encoder=NAMES[g], gain=e - gl, beats_random=e - ra, recovered=(e - gl) / (al - gl) if al - gl >= 2 else np.nan,
-                                   spearman=sp, spearman_rule=sp_rule, ece=ece(F, "eyesmix_b2" + x)))
+                                   near=near, spearman=sp, spearman_rule=sp_rule, ece=ece(F, "eyesmix_b2" + x)))
     for x, name in (("", "without memory"), ("_mem", "with visit memory")):
         if not metrics[x]:
             continue
@@ -138,9 +169,12 @@ def main():
         out += [f"| 1. gain over glance (pts) | >= 2 on 3 of 4 | {v('gain', '+.1f')} | {res((M.gain >= THRESH['gain']).sum() >= 3)} |",
                 f"| 2. EIG minus random (pts) | >= 1, mean | {v('beats_random', '+.1f')} | {res(M.beats_random.mean() >= THRESH['beats_random'])} |",
                 f"| 3. share of the gain of every crop | >= 2/3 | {v('recovered', '.2f')} | {res((M.recovered.dropna() >= THRESH['recovered']).all())} |",
+                f"| 4. information of greedy pair / best pair (dropped at the midpoint) | >= 3/4 | {v('near', '.2f')} | {res((M.near.dropna() >= THRESH['near']).all() and M.near.notna().any())} |",
                 f"| 5. Spearman, eq. (3) as in the proposal | >= 0.3, mean | {v('spearman', '.2f')} | {res(M.spearman.mean() >= THRESH['spearman'])} |",
                 f"| 5b. Spearman of the two-branch EIG | reported only | {v('spearman_rule', '.2f')} | |",
                 f"| 6. ECE | <= 0.05 | {v('ece', '.3f')} | {res((M.ece <= THRESH['ece']).all())} |", ""]
+    if args.midpoint:
+        out += history(Path(args.midpoint))
     text = "\n".join(out)
     print(text)
     if not args.dev:
