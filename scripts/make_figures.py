@@ -123,7 +123,7 @@ def fig_failures(both, out):
     b.errorbar(range(6), [v[0] for v in z], yerr=[[v[0] - v[1] for v in z], [v[2] - v[0] for v in z]], color=C_EIG, marker="o", ls="none", capsize=2)
     b.axhline(0, color="#333333", lw=0.6)
     b.axvspan(-0.5, 1.5, color="#f1e3d3", lw=0)
-    b.text(0.5, 0.97, "choosing\nadds nothing", transform=b.get_xaxis_transform(), ha="center", va="top", fontsize=7.5)
+    b.text(0.5, 0.97, "no clear\ngain", transform=b.get_xaxis_transform(), ha="center", va="top", fontsize=7.5)
     b.set_xlim(-0.5, 5.5)
     b.set_xticks(range(6), ticks)
     b.set_xlabel("animal size in the glance (px)")
