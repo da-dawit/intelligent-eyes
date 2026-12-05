@@ -1,0 +1,4 @@
+visit_test-8060.mp4	Meleagris ocellata	6	3	6	15
+visit_test-3894.mp4	Dasyprocta punctata	6	3	6	11
+visit_test-5418.mp4	Urocyon cinereoargenteus	6	4	6	12
+visit_test-12674.mp4	Panthera leo	5	3	1	0

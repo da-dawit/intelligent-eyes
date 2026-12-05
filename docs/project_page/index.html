@@ -50,11 +50,11 @@
         <source src="static/videos/teaser.mp4" type="video/mp4">
       </video>
       <h2 class="subtitle has-text-centered">
-        <b>Video 1.</b> The final method with DINOv2 on three iWildCam test clips from cameras it never saw in
-        training. Each frame is encoded once at 224&nbsp;px (the glance), and then two 2&times; crops are picked by
-        expected information gain. The strip under the footage shows the clip's frames, faded until they are glanced,
-        with a box where each look went. On the right is the belief over species after each step (TRUE marks the
-        true species) and the number of encoder passes used.
+        <b>Video 1.</b> The final method on three iWildCam test clips from cameras it never saw in training.
+        DINOv2-B glances at every frame once at 224&nbsp;px. Then DINOv2-L takes two 2&times; looks, at the crops
+        with the highest expected information gain. The strip under the footage shows the clip's frames, faded until
+        they are glanced, with a box where each look went. On the right is the belief over species after each step
+        (TRUE marks the true species) and the number of encoder passes. The visit memory is off in this video.
       </h2>
     </div>
   </div>
@@ -68,19 +68,19 @@
         <div class="content has-text-justified">
           <p>Frozen vision transformers like CLIP and DINOv2 see each frame at 224&times;224 pixels, so a small
           animal in a camera-trap clip may only cover a few patches. Encoding every region at a higher resolution
-          gets the detail back, but it multiplies the cost. I encode each frame of a clip once (the glance) and use
-          it to predict how much evidence each of the \(9T\) candidate 2&times; crops would add. Then I encode only
-          the crops with the highest expected information gain (EIG), which has a closed form. All the observations
-          are combined by Bayes' rule with a fitted correlation matrix \(R\), which discounts evidence that repeats
+          gets the detail back, but it costs about ten times more. I encode each frame of a clip once (the glance) and
+          use it to predict how much each of the \(9T\) candidate 2&times; crops would tell me. Then I encode only
+          the crops with the highest expected information gain (EIG), which has a closed form. All observations are
+          combined by Bayes' rule with a fitted correlation matrix \(R\), which discounts evidence that repeats
           across frames and across overlapping crops.</p>
-          <p>In the method as I first proposed it, every extra crop lowered the accuracy. Most crops show only
-          background, and a crop classifier trained on clip-level labels learned to link background with species. So
-          I now train the crop classifier with an <i>empty</i> class, using detector boxes on the training data only.
-          Crops classified as empty are left out of the fusion. I also add an error term shared by all the crops of a
-          clip to \(R\), and compute the EIG over two outcomes, animal or background. On the WILDS iWildCam test
-          cameras, two crops then improve accuracy over the glance by 4.5&ndash;9.6 points for four frozen encoders, and
-          95&ndash;97% of the selected crops contain the animal. With the stopping rule, about one crop per clip is enough
-          to match encoding all crops of every frame.</p>
+          <p>The method as I first proposed it lost accuracy with every crop, because a crop classifier trained on
+          clip labels learned to link background with species. At the midpoint I fixed this with an <i>empty</i>
+          class, learned from detector boxes on the training cameras only. For the final version a larger encoder of
+          the same family takes the looks, every training camera counts the same, and the belief is carried from
+          clip to clip while the same animal is probably still in front of the camera. On the WILDS iWildCam test
+          cameras, two looks then reach 86.0&ndash;92.7% for four frozen encoders. That is 6.6&ndash;10.1 points above the
+          midpoint method, at 2.3&ndash;3.0 times the encoder time of the glance. On DDR retina photos the looks do not
+          help, also not when they are cut from the original photos, and I explain why I think that is.</p>
         </div>
       </div>
     </div>
@@ -91,30 +91,31 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Method</h2>
     <img src="static/images/method.png" alt="One step of the method on an iWildCam test clip" class="figure">
-    <p class="caption"><b>Figure 1.</b> One step of the method on an iWildCam test clip (DINOv2). (a) The three
-    frames, each encoded once at 224&nbsp;px. (b) For each of the nine 2&times; crops of frame 2, the probability
-    that the crop contains the animal, predicted from the glance's patch tokens. The selected crop is outlined.
-    (c) The selected crop, encoded at 2&times;. (d) Posterior over species after the glance (grey) and after two
-    looks (blue). The true species is in bold.</p>
+    <p class="caption"><b>Figure 1.</b> One step of the final method on an iWildCam test clip. (a) The frames, each
+    encoded once at 224&nbsp;px by DINOv2-B. (b) For each of the nine 2&times; crops of the frame of the first look,
+    the probability that the crop contains the animal, predicted from the glance's patch tokens. The selected crop
+    is outlined. (c) The selected crop, encoded at 2&times; by DINOv2-L. (d) Posterior over species after the
+    glance (grey) and after two looks (blue). The true species is in bold.</p>
     <div class="content has-text-justified method">
-      <p>The model keeps a belief \(p(y)\) over the species \(y\) of a clip with \(T\) frames. It starts from the
-      training prior \(\pi(y)\) and is updated by Bayes' rule after every observation, where an observation is a
-      whole frame or a 2&times; crop of one. The method has four steps, and each one has a main equation below.</p>
+      <p>The model keeps a belief \(p(y)\) over the species \(y\) of a clip with \(T\) frames. It starts from a
+      prior \(\pi(y)\) and is updated by Bayes' rule after every observation, where an observation is a whole frame
+      or a 2&times; crop of one. The method has five steps, and each one has a main equation below.</p>
 
       <h4>1. Glance at every frame</h4>
-      <p>Each frame is encoded once at 224&nbsp;px, and a linear classifier turns it into a <i>vote</i> for each
-      species. The vote is positive for species that the frame makes more likely than the prior, and zero if the
-      frame says nothing about them.</p>
+      <p>A small frozen encoder (for example DINOv2-B) encodes each frame once at 224&nbsp;px, and a linear
+      classifier turns it into a <i>vote</i> for each species. The vote is positive for species that the frame
+      makes more likely than the prior, and zero if the frame says nothing about them. When the linear heads are
+      trained, every training camera counts the same, so a few busy cameras do not decide what they learn.</p>
       \[ \ell(y) \;=\; \log q(y \mid \text{frame}) \;-\; \log \pi(y) \]
 
       <h4>2. Combine the votes without double counting</h4>
       <p>Neighbouring frames and overlapping crops repeat each other, so each vote is weighted using the inverse of
       the fitted error correlation \(R\) between observations. With these weights, two copies of the same frame
       count once.</p>
-      \[ p(y) \;\propto\; \pi(y)\,\exp\Big(\sum_j w_j\,\ell_j(y)\Big), \qquad w = R^{-1}\mathbf{1}, \]
-      \[ R \;=\; T_\rho \otimes A_\lambda \;+\; \tau\,\mathbf{1}_c\mathbf{1}_c^{\top}. \]
-      <p>\(T_\rho\) links frames in time, \(A_\lambda\) links overlapping crops of the same frame, and \(\tau\) is
-      an error shared by all crops of a clip. All three are fitted on held-out training cameras.</p>
+      \[ p(y) \;\propto\; \pi(y)\,\exp\Big(\sum_j w_j\,\ell_j(y)\Big), \qquad w = R^{-1}\mathbf{1}, \qquad R \;=\; T_\rho \otimes A_\lambda. \]
+      <p>\(T_\rho\) links frames in time and \(A_\lambda\) links overlapping crops of the same frame. Both are
+      fitted on held-out training cameras. At the midpoint \(R\) also had an error shared by all crops of a clip.
+      It helped when every crop was used and cost accuracy with two looks, so the final method leaves it out.</p>
 
       <h4>3. Choose the crop worth encoding</h4>
       <p>Before anything new is encoded, linear models on the glance's own patch tokens make two predictions for
@@ -125,13 +126,25 @@
       <p>So a crop is worth a pass if it probably shows the animal, if it would separate the species that are still
       in doubt, and if the model is not already certain.</p>
 
-      <h4>4. Look, then repeat or stop</h4>
-      <p>The chosen crop is encoded at twice the glance's resolution. The crop classifier has an extra <i>empty</i>
-      class, so a crop of background votes zero and does not vote against the glance. A crop classified as empty
-      is also left out of step 2.</p>
+      <h4>4. Look with a sharper eye, then repeat or stop</h4>
+      <p>The chosen crop is encoded at twice the glance's resolution by a larger encoder of the same family
+      (DINOv2-L for DINOv2-B). The glance still decides where to look, so the larger encoder only runs for the
+      looks. Its crop classifier has an extra <i>empty</i> class, so a crop of background votes zero and does not
+      vote against the glance. A crop classified as empty is also left out of step 2.</p>
       \[ \ell(y) \;=\; \log\Big( \frac{q(y \mid c)}{\pi(y)} \;+\; q(\text{empty} \mid c) \Big) \]
       <p>Steps 2&ndash;4 repeat until the budget of looks is used up or the best EIG drops below a fitted threshold
-      \(\varepsilon\). Two looks cost \(T+2\) encoder passes. Encoding every crop of every frame costs \(10T\).</p>
+      \(\varepsilon\). Two looks cost \(T+2\) encoder passes, two of them by the larger encoder. Encoding every
+      crop of every frame costs \(10T\).</p>
+
+      <h4>5. Remember the visit</h4>
+      <p>An animal that set off the camera a minute ago is probably still there. So a clip does not start from the
+      prior. It starts from the belief of the clip before it at the same camera, mixed with the prior:</p>
+      \[ \pi_n(y) \;=\; v(\Delta t)\,p_{n-1}(y) \;+\; \big(1 - v(\Delta t)\big)\,\pi(y) \]
+      <p>\(v(\Delta t)\) is the chance that the new clip still belongs to the same visit, given the time
+      \(\Delta t\) since the last one ended. I fit it on the timestamps and labels of the training cameras. It is
+      close to 1 for a few minutes and close to 0 after an hour. The belief that is carried on is a softened copy,
+      because clips of one visit repeat each other's evidence. A clip only uses clips that have already ended, and
+      no label and no extra encoder pass is used at test time.</p>
     </div>
   </div>
 </section>
@@ -140,170 +153,199 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Videos</h2>
     <div class="content has-text-justified">
-      <p>Every video replays the fitted method (seed 0) step by step on iWildCam test clips from cameras it did not
-      see in training. So each look and each belief in a video is the one the method computes. The tracker at the
-      top shows the current step. Under the footage are the clip's frames, faded until they are glanced, with a box
-      where each look went. The bars show the belief over species, and TRUE marks the true species. Pick a
-      comparison first, then a clip.</p>
+      <p>Every video replays the fitted final method (seed 0) step by step on iWildCam test clips from cameras it did
+      not see in training. So each look and each belief in a video is the one the method computes. The tracker at
+      the top shows the current step. Under the footage are the clip's frames, faded until they are glanced, with a
+      box where each look went. The bars show the belief over species, and TRUE marks the true species. The visit
+      memory is only on in the last group. Pick a comparison first, then a clip.</p>
     </div>
     <div class="viewer">
       <div class="viewer-cats">
         <button class="is-active">Where each method looks <span>6</span></button>
         <button>Four encoders <span>4</span></button>
-        <button>Stopping-rule gallery <span>12</span></button>
-        <button>Before and after the fix <span>4</span></button>
+        <button>Stopping rule <span>12</span></button>
+        <button>Before and after <span>4</span></button>
+        <button>Visit memory <span>4</span></button>
       </div>
 
       <div class="viewer-cat">
         <div class="content has-text-justified viewer-desc">
-          <p>The four panels in each video share the clip, the fitted DINOv2 model and the budget of two looks. The
-          only thing that changes is the rule that picks the crop. Random looks (B2) pick any crop. The motion
-          baseline (B4) picks the crop whose pixels change most between frames. The attention baseline (B3) picks the
-          crop that the encoder's CLS token attends to most. The final method picks the crop with the largest
-          expected information gain. On every clip here the glance alone gets the species wrong. Over all 3,930 test
-          clips the EIG looks are the most accurate of the four for DINOv2 (Table 1), although that does not hold on
-          every single clip. On the <i>Leopardus pardalis</i> clip, motion and attention get it right and EIG gets it
-          wrong.</p>
+          <p>The four panels in each video share the clip, the fitted model (DINOv2-B glances, DINOv2-L looks) and
+          the budget of two looks. Only the rule that picks the crop changes. Random looks (B2) pick any crop. The
+          motion baseline (B4) picks the crop whose pixels change most between frames. The attention baseline (B3)
+          picks the crop that the encoder's CLS token attends to most. The final method picks the crop with the
+          largest EIG. I picked these six clips at random among the test clips where the glance is wrong and the four
+          rules do not all end the same way. EIG is right on four of them, and so is motion. Over all 3,930 test
+          clips EIG is ahead of motion by 1.4 points for DINOv2 (Table 1), so a single clip can go either way.</p>
         </div>
-        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Didelphis sp</i></button><button class="tag is-medium"><i>Madoqua guentheri</i></button><button class="tag is-medium"><i>Mazama pandora</i></button><button class="tag is-medium"><i>Nasua narica</i></button><button class="tag is-medium"><i>Panthera leo</i></button><button class="tag is-medium"><i>Leopardus pardalis</i></button></div><div class="clip-panels">
+        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Canis mesomelas</i></button><button class="tag is-medium"><i>Madoqua guentheri</i></button><button class="tag is-medium"><i>Equus quagga</i></button><button class="tag is-medium"><i>Pecari tajacu</i></button><button class="tag is-medium"><i>Capra aegagrus</i></button><button class="tag is-medium"><i>Agouti paca</i></button></div><div class="clip-panels">
     <div class="video-block">
-      <video poster="static/videos/baselines_test-8510.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-8510.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 2.</b> <i>Didelphis sp</i>, 10 frames. Motion and EIG get it right, and random and attention get it wrong.</p>
+      <video poster="static/videos/baselines_test-31709.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-31709.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 2.</b> <i>Canis mesomelas</i>, 6 frames. Motion, attention and EIG get it right, and random gets it wrong.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/baselines_test-22459.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-22459.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 3.</b> <i>Madoqua guentheri</i>, 6 frames. Attention and EIG get it right, and random and motion get it wrong.</p>
+      <video poster="static/videos/baselines_test-36248.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-36248.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 3.</b> <i>Madoqua guentheri</i>, 9 frames. Motion and EIG get it right, and random and attention get it wrong.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/baselines_test-16303.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-16303.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 4.</b> <i>Mazama pandora</i>, 4 frames. Attention and EIG get it right, and random and motion get it wrong.</p>
+      <video poster="static/videos/baselines_test-11352.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-11352.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 4.</b> <i>Equus quagga</i>, 10 frames. Motion gets it right, and random, attention and EIG get it wrong.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/baselines_test-9468.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-9468.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 5.</b> <i>Nasua narica</i>, 5 frames. EIG gets it right, and random, motion and attention get it wrong.</p>
+      <video poster="static/videos/baselines_test-19330.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-19330.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 5.</b> <i>Pecari tajacu</i>, 1 frame. Random, attention and EIG get it right, and motion gets it wrong.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/baselines_test-12674.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-12674.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 6.</b> <i>Panthera leo</i>, 10 frames. EIG gets it right, and random, motion and attention get it wrong.</p>
+      <video poster="static/videos/baselines_test-10575.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-10575.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 6.</b> <i>Capra aegagrus</i>, 10 frames. Random gets it right, and motion, attention and EIG get it wrong.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/baselines_test-5499.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-5499.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 7.</b> <i>Leopardus pardalis</i>, 10 frames. Motion and attention get it right, and random and EIG get it wrong.</p>
+      <video poster="static/videos/baselines_test-8596.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/baselines_test-8596.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 7.</b> <i>Agouti paca</i>, 10 frames. Motion and EIG get it right, and random and attention get it wrong.</p>
     </div></div>
       </div>
 
       <div class="viewer-cat" hidden>
         <div class="content has-text-justified viewer-desc">
-          <p>The method is the same for every encoder, but each encoder has its own fitted classifiers, correlation
-          matrix and look predictor. On three of these clips the glance is wrong for at least three of the four
-          encoders, and after two looks all four are right. The <i>Oryx beisa</i> clip is where the encoders differ.
-          The two DINO models already had the right species after the glance and keep it, while CLIP and SigLIP 2 are
-          still wrong after their looks.</p>
+          <p>The method is the same for every encoder, but each pair of encoders has its own fitted classifiers,
+          correlation matrix and look predictor. I picked these four clips at random among the test clips where at
+          least two of the four glances are wrong. After two looks all four encoders are right on two of them, two of
+          four on the lion clip, and none on the turkey clip.</p>
         </div>
-        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Prionodon linsang</i></button><button class="tag is-medium"><i>Capricornis sumatraensis</i></button><button class="tag is-medium"><i>Oryx beisa</i></button><button class="tag is-medium"><i>Martes flavigula</i></button></div><div class="clip-panels">
+        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Macaca sp</i></button><button class="tag is-medium"><i>Panthera onca</i></button><button class="tag is-medium"><i>Panthera leo</i></button><button class="tag is-medium"><i>Meleagris ocellata</i></button></div><div class="clip-panels">
     <div class="video-block">
-      <video poster="static/videos/encoders_test-22676.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-22676.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 8.</b> <i>Prionodon linsang</i>, 3 frames. All four encoders get it right.</p>
+      <video poster="static/videos/encoders_test-19927.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-19927.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 8.</b> <i>Macaca sp</i>, 3 frames. All four encoders get it right.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/encoders_test-22026.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-22026.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 9.</b> <i>Capricornis sumatraensis</i>, 6 frames. All four encoders get it right.</p>
+      <video poster="static/videos/encoders_test-8214.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-8214.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 9.</b> <i>Panthera onca</i>, 5 frames. All four encoders get it right.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/encoders_test-14329.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-14329.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 10.</b> <i>Oryx beisa</i>, 10 frames. DINOv2 and DINOv3 get it right, and CLIP and SigLIP 2 get it wrong.</p>
+      <video poster="static/videos/encoders_test-12675.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-12675.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 10.</b> <i>Panthera leo</i>, 10 frames. SigLIP 2 and DINOv3 get it right, and CLIP and DINOv2 get it wrong.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/encoders_test-22724.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-22724.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 11.</b> <i>Martes flavigula</i>, 3 frames. All four encoders get it right.</p>
+      <video poster="static/videos/encoders_test-14914.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/encoders_test-14914.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 11.</b> <i>Meleagris ocellata</i>, 5 frames. All four encoders get it wrong.</p>
     </div></div>
       </div>
 
       <div class="viewer-cat" hidden>
         <div class="content has-text-justified viewer-desc">
-          <p>Here the method decides by itself how many looks to take, up to four (DINOv2). It keeps looking while
-          the best crop's EIG is above a threshold \(\varepsilon\) fitted on held-out cameras. Clips it is confident
-          about stop right after the glance, others take one to three looks, and a hard night clip uses all four. Over
-          the whole test set this comes to 0.9 looks per clip on average. The last two clips are failures.
-          On the <i>Agouti paca</i> clip, look 1 makes the paca the top species, but look 2 pulls the belief back to
-          the ocelot, which is also a spotted animal. On the <i>Funisciurus carruthersi</i> clip, look 1 almost fixes
-          the glance (0.40 against 0.45 for another squirrel species). Then three looks land on background and change
-          nothing. The rule still pays for those passes, and the stopping threshold could learn to skip them.</p>
+          <p>Here the method decides by itself how many looks to take, up to four (DINOv2-B glances, DINOv2-L looks).
+          It keeps looking while the best crop's EIG is above a threshold \(\varepsilon\) fitted on held-out cameras.
+          I picked two clips at random for every number of looks from zero to four among the clips it gets right, and
+          two at random among the clips it gets wrong. Over the whole test set it takes 0.8 looks per clip
+          on average.</p>
         </div>
-        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Aepyceros melampus</i></button><button class="tag is-medium"><i>Meleagris ocellata</i></button><button class="tag is-medium"><i>Panthera onca</i></button><button class="tag is-medium"><i>Cephalophus nigrifrons</i></button><button class="tag is-medium"><i>Crocuta crocuta</i></button><button class="tag is-medium"><i>Equus quagga</i></button><button class="tag is-medium"><i>Bos taurus</i></button><button class="tag is-medium"><i>Tinamus major</i></button><button class="tag is-medium"><i>Crax rubra</i></button><button class="tag is-medium"><i>Sus scrofa</i></button><button class="tag is-medium"><i>Agouti paca</i> <span class="tab-note">wrong</span></button><button class="tag is-medium"><i>Funisciurus carruthersi</i> <span class="tab-note">wrong</span></button></div><div class="clip-panels">
+        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Puma concolor</i></button><button class="tag is-medium"><i>Urocyon cinereoargenteus</i></button><button class="tag is-medium"><i>Hystrix brachyura</i></button><button class="tag is-medium"><i>Crax rubra</i></button><button class="tag is-medium"><i>Funisciurus carruthersi</i></button><button class="tag is-medium"><i>Muntiacus muntjak</i></button><button class="tag is-medium"><i>Mazama pandora</i></button><button class="tag is-medium"><i>Motorcycle</i></button><button class="tag is-medium"><i>Cricetomys gambianus</i></button><button class="tag is-medium"><i>Hyaena hyaena</i></button><button class="tag is-medium"><i>Tinamus major</i> <span class="tab-note">wrong</span></button><button class="tag is-medium"><i>Meleagris ocellata</i> <span class="tab-note">wrong</span></button></div><div class="clip-panels">
     <div class="video-block card-block">
-      <video poster="static/videos/gallery_test-11271.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-11271.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 12.</b> <i>Aepyceros melampus</i>, 10 frames. It stops right after the glance and gets the species right.</p>
+      <video poster="static/videos/gallery_test-8026.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-8026.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 12.</b> <i>Puma concolor</i>, 5 frames. It stops right after the glance and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-17159.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-17159.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 13.</b> <i>Meleagris ocellata</i>, 5 frames. It stops right after the glance and gets the species right.</p>
+      <video poster="static/videos/gallery_test-9464.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-9464.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 13.</b> <i>Urocyon cinereoargenteus</i>, 10 frames. It stops right after the glance and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-8438.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-8438.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 14.</b> <i>Panthera onca</i>, 10 frames. It takes 1 look and gets the species right.</p>
+      <video poster="static/videos/gallery_test-18276.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-18276.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 14.</b> <i>Hystrix brachyura</i>, 3 frames. It takes 1 look and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-12605.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-12605.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 15.</b> <i>Cephalophus nigrifrons</i>, 10 frames. It takes 1 look and gets the species right.</p>
+      <video poster="static/videos/gallery_test-16828.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-16828.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 15.</b> <i>Crax rubra</i>, 5 frames. It takes 1 look and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-33728.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-33728.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 16.</b> <i>Crocuta crocuta</i>, 3 frames. It takes 1 look and gets the species right.</p>
+      <video poster="static/videos/gallery_test-14333.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-14333.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 16.</b> <i>Funisciurus carruthersi</i>, 10 frames. It takes 2 looks and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-11352.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-11352.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 17.</b> <i>Equus quagga</i>, 10 frames. It uses all four looks and gets the species right.</p>
+      <video poster="static/videos/gallery_test-20549.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-20549.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 17.</b> <i>Muntiacus muntjak</i>, 3 frames. It takes 2 looks and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-11199.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-11199.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 18.</b> <i>Bos taurus</i>, 10 frames. It stops right after the glance and gets the species right.</p>
+      <video poster="static/videos/gallery_test-16354.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-16354.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 18.</b> <i>Mazama pandora</i>, 1 frame. It takes 3 looks and gets the species right.</p>
+    </div>
+    <div hidden class="video-block card-block">
+      <video poster="static/videos/gallery_test-8363.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-8363.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 19.</b> <i>Motorcycle</i>, 10 frames. It takes 3 looks and gets the species right.</p>
+    </div>
+    <div hidden class="video-block card-block">
+      <video poster="static/videos/gallery_test-12204.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-12204.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 20.</b> <i>Cricetomys gambianus</i>, 2 frames. It uses all four looks and gets the species right.</p>
+    </div>
+    <div hidden class="video-block card-block">
+      <video poster="static/videos/gallery_test-34841.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-34841.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 21.</b> <i>Hyaena hyaena</i>, 9 frames. It uses all four looks and gets the species right.</p>
     </div>
     <div hidden class="video-block card-block">
       <video poster="static/videos/gallery_test-2420.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-2420.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 19.</b> <i>Tinamus major</i>, 10 frames. It takes 2 looks and gets the species right.</p>
+      <p class="caption"><b>Video 22.</b> <i>Tinamus major</i>, 10 frames. It takes 1 look but ends on <i>Crax rubra</i>, which is wrong.</p>
     </div>
     <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-2375.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-2375.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 20.</b> <i>Crax rubra</i>, 10 frames. It takes 2 looks and gets the species right.</p>
-    </div>
-    <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-33968.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-33968.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 21.</b> <i>Sus scrofa</i>, 3 frames. It takes 3 looks and gets the species right.</p>
-    </div>
-    <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-14748.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-14748.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 22.</b> <i>Agouti paca</i>, 5 frames. It takes 2 looks but ends on <i>Leopardus pardalis</i>, which is wrong.</p>
-    </div>
-    <div hidden class="video-block card-block">
-      <video poster="static/videos/gallery_test-32176.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-32176.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 23.</b> <i>Funisciurus carruthersi</i>, 3 frames. It uses all four looks but ends on <i>Protoxerus stangeri</i>, which is wrong.</p>
+      <video poster="static/videos/gallery_test-3799.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/gallery_test-3799.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 23.</b> <i>Meleagris ocellata</i>, 10 frames. It uses all four looks but ends on <i>Puma yagoroundi</i>, which is wrong.</p>
     </div></div>
       </div>
 
       <div class="viewer-cat" hidden>
         <div class="content has-text-justified viewer-desc">
           <p>Each video shows the method as proposed (left) and the final method (right) on the same test clip, both
-          with DINOv2 and two looks. The glance alone is wrong on all four clips. In the proposed version the looks
-          often land on background, and the belief drifts to a wrong species. After the fix described below, the looks
-          land on the animal and the true species comes out on top.</p>
+          with two looks. I picked them at random among the 147 clips where the glance is wrong in both versions,
+          the proposed looks end on a wrong species and the final ones on the right one. In the proposed version the
+          looks often land on background and the belief drifts to a wrong species. The other direction exists too.
+          Over the test set (seed 0) the final method is right and the proposed one wrong on 377 clips, and the other
+          way round on 67.</p>
         </div>
-        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Francolinus nobilis</i></button><button class="tag is-medium"><i>Urocyon cinereoargenteus</i></button><button class="tag is-medium"><i>Equus ferus</i></button><button class="tag is-medium"><i>Dasyprocta punctata</i></button></div><div class="clip-panels">
+        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Prionodon linsang</i></button><button class="tag is-medium"><i>Agouti paca</i></button><button class="tag is-medium"><i>Meleagris ocellata</i></button><button class="tag is-medium"><i>Geotrygon montana</i></button></div><div class="clip-panels">
     <div class="video-block">
-      <video poster="static/videos/compare_test-22020.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-22020.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 24.</b> <i>Francolinus nobilis</i>, 3 frames.</p>
+      <video poster="static/videos/compare_test-21635.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-21635.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 24.</b> <i>Prionodon linsang</i>, 3 frames.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/compare_test-5531.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-5531.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 25.</b> <i>Urocyon cinereoargenteus</i>, 10 frames.</p>
+      <video poster="static/videos/compare_test-8568.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-8568.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 25.</b> <i>Agouti paca</i>, 10 frames.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/compare_test-8037.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-8037.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 26.</b> <i>Equus ferus</i>, 10 frames.</p>
+      <video poster="static/videos/compare_test-8565.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-8565.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 26.</b> <i>Meleagris ocellata</i>, 10 frames.</p>
     </div>
     <div hidden class="video-block">
-      <video poster="static/videos/compare_test-2415.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-2415.mp4" type="video/mp4"></video>
-      <p class="caption"><b>Video 27.</b> <i>Dasyprocta punctata</i>, 5 frames.</p>
+      <video poster="static/videos/compare_test-3878.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/compare_test-3878.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 27.</b> <i>Geotrygon montana</i>, 10 frames.</p>
+    </div></div>
+      </div>
+
+      <div class="viewer-cat" hidden>
+        <div class="content has-text-justified viewer-desc">
+          <p>Each video plays clips in a row at one camera, without memory (left) and with it (right). Both sides see
+          the same clips and take two looks each. The right side starts every clip from what it remembers of the clip
+          before. I picked these four by hand to show how it works. The lion is a failure on purpose. One clip is
+          read as the wrong cat, and the memory carries the mistake on to the next clips. Over the whole test set
+          (DINOv2, seed 0) the memory fixes 198 clips and breaks 8.</p>
+        </div>
+        <div class="clip-tabs"><button class="tag is-medium is-active"><i>Meleagris ocellata</i></button><button class="tag is-medium"><i>Dasyprocta punctata</i></button><button class="tag is-medium"><i>Urocyon cinereoargenteus</i></button><button class="tag is-medium"><i>Panthera leo</i> <span class="tab-note">worse</span></button></div><div class="clip-panels">
+    <div class="video-block">
+      <video poster="static/videos/visit_test-8060.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/visit_test-8060.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 28.</b> 6 clips in a row at one camera, over 15 minutes, starting with <i>Meleagris ocellata</i>.
+      Without memory 3 of 6 are right, with memory 6 of 6.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/visit_test-3894.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/visit_test-3894.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 29.</b> 6 clips in a row at one camera, over 11 minutes, starting with <i>Dasyprocta punctata</i>.
+      Without memory 3 of 6 are right, with memory 6 of 6.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/visit_test-5418.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/visit_test-5418.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 30.</b> 6 clips in a row at one camera, over 12 minutes, starting with <i>Urocyon cinereoargenteus</i>.
+      Without memory 4 of 6 are right, with memory 6 of 6.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/visit_test-12674.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/visit_test-12674.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 31.</b> 5 clips in a row at one camera, within a minute, starting with <i>Panthera leo</i>.
+      Without memory 3 of 5 are right, with memory 1 of 5.</p>
     </div></div>
       </div>
     </div>
@@ -315,68 +357,118 @@
     <h2 class="title is-3">Results</h2>
     <div class="bench-nav">
       <a class="tag is-medium is-light" href="#iwildcam">iWildCam</a>
+      <a class="tag is-medium is-light" href="#cost">Cost</a>
       <a class="tag is-medium is-light" href="#metrics">Success metrics</a>
-      <a class="tag is-medium is-light" href="#ablation">One change at a time</a>
+      <a class="tag is-medium is-light" href="#ablation">One part removed</a>
+      <a class="tag is-medium is-light" href="#failures">Where it fails</a>
+      <a class="tag is-medium is-light" href="#memory">Visit memory</a>
       <a class="tag is-medium is-light" href="#synthetic">Synthetic clips</a>
       <a class="tag is-medium is-light" href="#ddr">DDR retina photos</a>
     </div>
 
-    <h3 class="title is-4" id="iwildcam">iWildCam: accuracy and cost</h3>
+    <h3 class="title is-4" id="iwildcam">iWildCam test cameras</h3>
     <div class="content has-text-justified">
       <p>I use the WILDS split of iWildCam. Its test set has 3,930 clips from 48 cameras that are not seen in
-      training. The numbers are clip accuracy (%), averaged over 3 seeds. <i>T</i> is the number of frames in a
-      clip, and the second header row gives the encoder passes per clip.</p>
+      training. I fixed the final method and every comparison on training cameras before the test run, and ran the
+      test once (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/final_protocol.md">protocol</a>).
+      Every baseline gets the same larger encoder for its looks, the same heads, its own output temperature and its
+      own visit memory.</p>
     </div>
-    <p class="caption"><b>Table 1.</b> Clip accuracy (%) on the iWildCam test cameras, mean of 3 seeds. The second
-    header row gives the encoder passes per clip. For the stopping rule it gives the mean number of looks per clip
-    instead.</p>
-    <div class="table-container"><table class="table results-table"><thead><tr><th>Encoder</th><th>Glance<br><span>T</span></th><th>As proposed<br><span>T+2</span></th><th>Final<br><span>T+2</span></th><th>Final + stopping<br><span>looks/clip</span></th><th>Random<br><span>T+2</span></th><th>Motion (B4)<br><span>T+2</span></th><th>Attention (B3)<br><span>T+2</span></th><th>High-res (B1)<br><span>4T</span></th><th>All crops<br><span>10T</span></th></tr></thead><tbody><tr><td>CLIP</td><td>67.1</td><td>64.2</td><td><b>76.4</b></td><td>76.2 (1.6)</td><td>70.4</td><td>75.8</td><td>70.8</td><td>65.9</td><td>75.1</td></tr><tr><td>DINOv2</td><td>81.6</td><td>79.5</td><td><b>86.1</b></td><td>86.3 (0.9)</td><td>82.9</td><td>85.5</td><td>85.1</td><td>85.4</td><td>86.0</td></tr><tr><td>DINOv3</td><td>78.2</td><td>75.3</td><td><b>84.1</b></td><td>84.1 (1.0)</td><td>80.2</td><td>83.0</td><td>84.7</td><td>82.2</td><td>84.2</td></tr><tr><td>SigLIP 2</td><td>69.3</td><td>64.8</td><td><b>78.9</b></td><td>78.9 (1.2)</td><td>72.8</td><td>78.2</td><td>&ndash;</td><td>68.8</td><td>77.6</td></tr></tbody></table></div>
-    <img src="static/images/curves.png" alt="Accuracy against the number of looks, per encoder" class="figure">
-    <p class="caption"><b>Figure 2.</b> Clip accuracy against the number of looks per clip (mean &plusmn; standard
-    deviation over 3 seeds). Orange is the method as proposed, green is random looks and blue is the final method.
-    The dashed line is all nine crops of every frame (10<i>T</i> encoder passes).</p>
+    <p class="caption"><b>Table 1.</b> Clip accuracy (%) on the iWildCam test cameras, mean of 3 seeds, with visit
+    memory. The grey number under it is the same method without memory. The second header row gives the encoder
+    passes per clip, and for the stopping rule the number in parentheses is the mean number of looks.</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th>Encoder</th><th>Glance<br><span>T</span></th><th>Random<br><span>T+2</span></th><th>Motion (B4)<br><span>T+2</span></th><th>Attention (B3)<br><span>T+2</span></th><th>Final method<br><span>T+2</span></th><th>Final + stopping<br><span>looks</span></th><th>Every crop<br><span>10T</span></th></tr></thead><tbody><tr><td>DINOv2</td><td>85.1<span>81.7</span></td><td>89.0<span>83.5</span></td><td>91.5<span>86.5</span></td><td>91.5<span>85.9</span></td><td><b>92.7</b><span>87.9</span></td><td>92.6 (1.7)<span>88.1</span></td><td>91.8<span>87.1</span></td></tr><tr><td>DINOv3</td><td>78.0<span>77.9</span></td><td>86.8<span>81.4</span></td><td>90.8<span>85.5</span></td><td>92.1<span>87.0</span></td><td><b>92.0</b><span>87.0</span></td><td>92.1 (1.1)<span>87.3</span></td><td>92.0<span>87.1</span></td></tr><tr><td>CLIP</td><td>59.5<span>60.2</span></td><td>71.8<span>70.9</span></td><td>82.9<span>79.3</span></td><td>72.6<span>72.0</span></td><td><b>86.0</b><span>81.1</span></td><td>84.3 (1.4)<span>81.5</span></td><td>81.7<span>78.5</span></td></tr><tr><td>SigLIP 2</td><td>64.2<span>66.8</span></td><td>80.3<span>74.3</span></td><td>87.2<span>81.6</span></td><td>&ndash;<span>&ndash;</span></td><td><b>89.0</b><span>83.9</span></td><td>89.1 (1.4)<span>84.5</span></td><td>85.5<span>81.8</span></td></tr></tbody></table></div>
     <div class="content has-text-justified">
-      <p>With the method as proposed (orange), accuracy goes down with every crop. With the final method (blue),
-      most of the gain comes from the first crop, and more crops do not lower the accuracy. The final method is more
-      accurate than random crops for every encoder, and with two crops it matches encoding all nine crops of every
-      frame (dashed line). It also beats the 2&times; high-resolution pass (B1) and the motion baseline (B4) for
-      every encoder. For DINOv3 the attention baseline (B3) is 0.6 points higher than the final method.</p>
+      <p>With the memory, two looks by EIG are the most accurate two-look rule for every encoder, except DINOv3,
+      where looking where the encoder attends is as good (92.1 against 92.0). Two looks are never less accurate than
+      encoding every crop of every frame. The memory needs good beliefs to carry. On the glance alone it helps DINOv2
+      and hurts CLIP and SigLIP 2, but after two looks it adds 4.8 to 5.1 points for all four. The stopping rule
+      takes 1.1 to 1.7 looks per clip and stays within 0.1 points of two looks, except for CLIP (84.3 against
+      86.0).</p>
+    </div>
+    <img src="static/images/results.png" alt="Accuracy of each version, accuracy against encoder time, and the ablation" class="figure">
+    <p class="caption"><b>Figure 2.</b> (a) Accuracy with two looks for the method as proposed, the midpoint method
+    and the final method without and with memory. (b) Accuracy against encoder time per clip on my laptop, DINOv2
+    with memory. (c) Change in accuracy when one part of the final method is removed, with memory. Each marker is
+    an encoder, the bar is their mean. The starred rows also remove the parts that depend on them.</p>
+    <p class="caption"><b>Table 2.</b> From the proposal to the final method, clip accuracy (%) with two looks on the
+    same test clips. The last row is the final method minus the midpoint method, with the 95% interval from
+    resampling the test cameras.</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>As proposed</td><td>79.5</td><td>75.3</td><td>64.2</td><td>64.8</td></tr><tr><td>Midpoint method</td><td>86.1</td><td>84.1</td><td>76.4</td><td>78.9</td></tr><tr><td>Final method without memory</td><td>87.9</td><td>87.0</td><td>81.1</td><td>83.9</td></tr><tr><td>Final method</td><td><b>92.7</b></td><td><b>92.0</b></td><td><b>86.0</b></td><td><b>89.0</b></td></tr><tr><td>Final minus midpoint (points)</td><td>+6.6<span>[+3.2, +10.1]</span></td><td>+7.9<span>[+4.6, +11.4]</span></td><td>+9.6<span>[+6.7, +12.9]</span></td><td>+10.1<span>[+6.5, +14.0]</span></td></tr></tbody></table></div>
+    <div class="content has-text-justified">
+      <p>About five of the gained points come from the memory. Without it the final method is 1.8 to 5.0 points above
+      the midpoint method. The midpoint glance was also stronger for CLIP and SigLIP 2, because balancing the
+      training cameras made their plain glance worse (CLIP 60.2 against 68.4). Against the best glance of any
+      version, the final method gains 7.6, 13.1, 17.5 and 18.6 points.</p>
+    </div>
+    <img src="static/images/curves.png" alt="Accuracy against the number of looks, per encoder" class="figure">
+    <p class="caption"><b>Figure 3.</b> Clip accuracy against the number of looks per clip, without memory (mean
+    &plusmn; standard deviation over 3 seeds). Orange is the method as proposed, green is random looks and blue is the
+    final method. The dashed line is every crop of every frame (10<i>T</i> encoder passes).</p>
+
+    <h3 class="title is-4" id="cost">Cost</h3>
+    <p class="caption"><b>Table 3.</b> Encoder time per clip on my laptop (Apple M5 Pro, nothing else running,
+    median of 40 runs), for the mean clip of 7 frames, next to the accuracy with memory. The looks and every crop
+    are encoded by the larger encoder. The time to choose the looks is not included.</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th>Encoder</th><th>Glance<br><span>ms</span></th><th>Glance + 2 looks<br><span>ms</span></th><th>Every crop<br><span>ms</span></th><th>Glance<br><span>accuracy</span></th><th>Final method<br><span>accuracy</span></th><th>Every crop<br><span>accuracy</span></th></tr></thead><tbody><tr><td>DINOv2</td><td>23</td><td>56</td><td>597</td><td>85.1</td><td><b>92.7</b></td><td>91.8</td></tr><tr><td>DINOv3</td><td>24</td><td>56</td><td>596</td><td>78.0</td><td><b>92.0</b></td><td>92.0</td></tr><tr><td>CLIP</td><td>18</td><td>49</td><td>580</td><td>59.5</td><td><b>86.0</b></td><td>81.7</td></tr><tr><td>SigLIP 2</td><td>21</td><td>63</td><td>907</td><td>64.2</td><td><b>89.0</b></td><td>85.5</td></tr></tbody></table></div>
+    <div class="content has-text-justified">
+      <p>The glance takes 18 to 24&nbsp;ms per clip and two looks add 31 to 42&nbsp;ms, so the final method costs
+      2.3&ndash;3.0 times the glance. Encoding every crop of every frame takes 580 to 907&nbsp;ms, more than ten times as
+      long as two looks, and it is never more accurate.</p>
     </div>
 
     <h3 class="title is-4" id="metrics">Success metrics fixed in the proposal</h3>
-    <p class="caption"><b>Table 2.</b> The success metrics from the proposal, for the final method on iWildCam. I
-    fixed the thresholds before I had any results. The brackets give the 95% interval from resampling the test
-    cameras. Metric 4 (greedy pair against the best pair) was dropped together with side question 2 after the
-    proposal feedback. The last row was not in the proposal. It is the share of looks that land on a crop
-    containing the animal, measured with MegaDetector boxes (the boxes are used only for this).</p>
-    <div class="table-container"><table class="table results-table metrics-table"><thead><tr><th>Metric</th><th>Threshold</th><th>CLIP</th><th>DINOv2</th><th>DINOv3</th><th>SigLIP 2</th><th>Result</th></tr></thead><tbody><tr><td>1. Gain over the glance (points)</td><td>&ge; 2 on 3 of 4 encoders</td><td>+9.2<span>[7.3, 11.2]</span></td><td>+4.5<span>[3.1, 6.3]</span></td><td>+5.8<span>[4.2, 8.2]</span></td><td>+9.6<span>[7.5, 11.8]</span></td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span><span>4 of 4</span></td></tr><tr><td>2. Gain over random looks (points)</td><td>&ge; 1, mean</td><td>+6.0</td><td>+3.2</td><td>+3.9</td><td>+6.1</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span><span>mean +4.8</span></td></tr><tr><td>3. Share of the all-crops gain</td><td>&ge; 2/3</td><td>1.16</td><td>1.01</td><td>0.97</td><td>1.16</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span></td></tr><tr><td>5. EIG ranks the looks (Spearman)</td><td>&ge; 0.3, mean</td><td>0.31</td><td>0.28</td><td>0.34</td><td>0.35</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span><span>mean 0.32</span></td></tr><tr><td>6. Calibration error (ECE)</td><td>&le; 0.05</td><td>0.020</td><td>0.041</td><td>0.040</td><td>0.031</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span></td></tr><tr><td>Looks that land on the animal (%)</td><td>chance is 58</td><td>95</td><td>96</td><td>97</td><td>95</td><td>&ndash;</td></tr></tbody></table></div>
+    <p class="caption"><b>Table 4.</b> The success metrics from the proposal, for the final method with memory. I
+    fixed the thresholds before I had any results. Metric 4 was dropped after the proposal feedback, and 5b was not in
+    the proposal, so both are shown and not counted. The last row was not in the proposal. It is the share of looks that land on a crop with the
+    animal, measured with MegaDetector boxes (the boxes are used only for this).</p>
+    <div class="table-container"><table class="table results-table metrics-table"><thead><tr><th>Metric</th><th>Threshold</th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th><th>Result</th></tr></thead><tbody><tr><td>1. Gain over the glance (points)</td><td>&ge; 2 on 3 of 4</td><td>+7.6</td><td>+14.0</td><td>+26.5</td><td>+24.8</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span></td></tr><tr><td>2. Gain over random looks (points)</td><td>&ge; 1, mean</td><td>+3.8</td><td>+5.2</td><td>+14.2</td><td>+8.7</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span></td></tr><tr><td>3. Share of the gain of every crop</td><td>&ge; 2/3</td><td>1.14</td><td>1.00</td><td>1.19</td><td>1.17</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span></td></tr><tr><td>4. Greedy pair against the best pair (dropped at the midpoint)</td><td>&ge; 3/4</td><td>0.99</td><td>0.99</td><td>0.99</td><td>0.99</td><td>&ndash;</td></tr><tr><td>5. EIG of eq. (3) ranks the looks (Spearman)</td><td>&ge; 0.3, mean</td><td>0.24</td><td>0.28</td><td>0.26</td><td>0.26</td><td><span class="verdict fail"><i class="fas fa-times"></i> fail</span></td></tr><tr><td>5b. Two-branch EIG ranks the looks (Spearman)</td><td>reported only</td><td>0.55</td><td>0.59</td><td>0.54</td><td>0.55</td><td>&ndash;</td></tr><tr><td>6. Calibration error (ECE)</td><td>&le; 0.05</td><td>0.015</td><td>0.014</td><td>0.028</td><td>0.020</td><td><span class="verdict pass"><i class="fas fa-check"></i> pass</span></td></tr><tr><td>Looks that land on the animal (%)</td><td>chance is 58</td><td>97</td><td>97</td><td>95</td><td>95</td><td>&ndash;</td></tr></tbody></table></div>
     <div class="content has-text-justified">
-      <p>All five metrics pass. Every gain in metric 1 is significant on every seed (McNemar test). The looks also
-      recover the whole gain of encoding all crops (metric 3 is near 1) with a fraction of the passes. The closest
-      call is the ranking metric. For DINOv2 the EIG ranks the looks with Spearman 0.28, which is below 0.3, but the
-      mean over the four encoders passes.</p>
+      <p>Metrics 1, 2, 3 and 6 pass. Metric 5 fails. The EIG of eq. (3) as I proposed it ranks the looks with
+      Spearman 0.24 to 0.28, below 0.3. The two-branch EIG that the final method uses reaches 0.54 to 0.59, but I
+      changed the formula after the threshold was set, so I count metric 5 as failed. Metric 1 also flatters the
+      method for CLIP and SigLIP 2, because of their weaker balanced glance (see Table 2).</p>
     </div>
 
-    <h3 class="title is-4" id="ablation">One change at a time</h3>
-    <p class="caption"><b>Table 3.</b> Clip accuracy (%) on the iWildCam test cameras after each change, mean of 3
-    seeds. Each row adds one change to the row above, and the numbers in parentheses refer to the changes listed
-    in the README. The "2 looks" columns cost <i>T</i>&nbsp;+&nbsp;2 passes. The "all crops" columns encode every
-    crop of every frame, which is 10<i>T</i> passes. The DINOv3 run with only the empty class finished one seed out
-    of three, so I left it out.</p>
-    <div class="table-container"><table class="table results-table ladder-table"><thead><tr><th rowspan="2">Change</th><th colspan="2" class="group">CLIP</th><th colspan="2" class="group">DINOv2</th><th colspan="2" class="group">DINOv3</th><th colspan="2" class="group">SigLIP 2</th></tr><tr><th>2 looks</th><th>all crops</th><th>2 looks</th><th>all crops</th><th>2 looks</th><th>all crops</th><th>2 looks</th><th>all crops</th></tr></thead><tbody><tr><td>As proposed</td><td>64.2</td><td>51.9</td><td>79.5</td><td>62.0</td><td>75.3</td><td>56.9</td><td>64.8</td><td>50.3</td></tr><tr><td>+ empty class for crops (change 2)</td><td>72.9</td><td>44.9</td><td>85.7</td><td>77.1</td><td>&ndash;</td><td>&ndash;</td><td>76.3</td><td>50.1</td></tr><tr><td>+ look predictor starts from a guess (6)</td><td>73.7</td><td>44.9</td><td>85.6</td><td>77.1</td><td>83.3</td><td>68.2</td><td>76.5</td><td>50.1</td></tr><tr><td>+ gated fusion (3)</td><td>75.6</td><td>62.5</td><td>85.8</td><td>83.4</td><td>83.8</td><td>79.1</td><td>78.5</td><td>70.3</td></tr><tr><td>+ two-branch EIG (5)</td><td>76.4</td><td>62.5</td><td>86.3</td><td>83.4</td><td>84.5</td><td>79.1</td><td>79.4</td><td>70.3</td></tr><tr><td>+ shared crop error &tau; in <i>R</i> (4), final</td><td><b>76.4</b></td><td><b>75.1</b></td><td><b>86.1</b></td><td><b>86.0</b></td><td><b>84.1</b></td><td><b>84.2</b></td><td><b>78.9</b></td><td><b>77.6</b></td></tr></tbody></table></div>
+    <h3 class="title is-4" id="ablation">One part removed at a time</h3>
+    <p class="caption"><b>Table 5.</b> Change in clip accuracy (points) when one part of the final method is removed,
+    with memory, and the 95% interval over test cameras. The numbers in parentheses are the changes of the midpoint
+    memo. Removing the empty class also removes (7), (9) and (10), which depend on it.</p>
+    <div class="table-container"><table class="table results-table ladder-table"><thead><tr><th>Removed</th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th><th>Mean</th></tr></thead><tbody><tr><td>Larger encoder for the looks</td><td>-1.4<span>[-2.5, -0.7]</span></td><td>-4.7<span>[-8.8, -1.4]</span></td><td>-11.5<span>[-22.6, -3.4]</span></td><td>-6.5<span>[-10.2, -3.1]</span></td><td><b>-6.0</b></td></tr><tr><td>Visit memory</td><td>-4.8<span>[-7.8, -1.9]</span></td><td>-5.0<span>[-8.2, -1.9]</span></td><td>-4.9<span>[-8.2, -1.7]</span></td><td>-5.1<span>[-8.3, -2.2]</span></td><td><b>-5.0</b></td></tr><tr><td>Balanced training cameras</td><td>-0.8<span>[-1.2, -0.2]</span></td><td>-0.1<span>[-0.7, +0.7]</span></td><td>-14.1<span>[-30.8, -2.0]</span></td><td>-4.8<span>[-10.1, -0.4]</span></td><td><b>-4.9</b></td></tr><tr><td>Empty class for crops (6), with (7), (9), (10)</td><td>-10.6<span>[-14.1, -6.9]</span></td><td>-10.7<span>[-13.9, -7.7]</span></td><td>-22.9<span>[-33.3, -13.8]</span></td><td>-18.2<span>[-26.0, -11.6]</span></td><td><b>-15.6</b></td></tr><tr><td>Gated fusion (7)</td><td>-0.6<span>[-1.0, -0.3]</span></td><td>-0.6<span>[-1.2, -0.1]</span></td><td>-3.7<span>[-4.8, -2.2]</span></td><td>-2.0<span>[-3.1, -1.1]</span></td><td><b>-1.7</b></td></tr><tr><td>Shared crop error (8) put back</td><td>-0.9<span>[-1.6, -0.4]</span></td><td>-1.2<span>[-2.0, -0.5]</span></td><td>-8.7<span>[-18.3, -1.8]</span></td><td>-2.1<span>[-3.0, -1.4]</span></td><td><b>-3.2</b></td></tr><tr><td>Two-branch EIG (9)</td><td>-1.4<span>[-2.1, -0.7]</span></td><td>-1.6<span>[-2.7, -0.5]</span></td><td>-4.4<span>[-7.4, -2.0]</span></td><td>-1.8<span>[-3.0, -1.0]</span></td><td><b>-2.3</b></td></tr><tr><td>Look predictor from a guess (10), with (9)</td><td>-1.6<span>[-2.4, -1.1]</span></td><td>-2.1<span>[-3.3, -1.1]</span></td><td>-4.1<span>[-6.4, -2.0]</span></td><td>-3.0<span>[-4.3, -1.8]</span></td><td><b>-2.7</b></td></tr></tbody></table></div>
     <div class="content has-text-justified">
-      <p>With two looks, most of the gain comes from the empty class, which adds 6 to 12 points over the method as
-      proposed. Starting the look predictor from a guess changes little by itself, and the two-branch EIG adds 0.5
-      to 0.9 points once the fusion is gated. The "all crops" columns show what gating and the shared crop error
-      &tau; fix. As long as background crops went into eq. (1), encoding every crop was worse than the glance alone.
-      Leaving out crops classified as empty and adding &tau; to <i>R</i> raises it by 9 to 30 points, until all
-      crops and two looks agree. &tau; barely changes the two-look numbers, but it is what makes more looks
-      safe.</p>
+      <p>Removing any part lowers the mean accuracy, and removing a part never makes an encoder clearly better. The empty class
+      from the midpoint is still by far the largest part, then the larger encoder for the looks, the memory and the
+      balanced cameras. Balancing is uneven. It changes the DINO models by less than one point and CLIP by 14, and a
+      few cameras decide that number, as the wide interval shows.</p>
+    </div>
+
+    <h3 class="title is-4" id="failures">Where it still fails</h3>
+    <img src="static/images/failures.png" alt="Accuracy by animal size and clip length" class="figure">
+    <p class="caption"><b>Figure 4.</b> All four encoders together. (a) Accuracy by the size of the animal in the
+    glance (side of the largest MegaDetector box of the clip, measured after the predictions were made). (b) EIG
+    looks minus random looks by animal size, with the 95% interval over cameras. (c) Accuracy by clip length.</p>
+    <div class="content has-text-justified">
+      <p>Choosing the looks helps most for animals between 16 and 64&nbsp;px in the glance, about 10 points over
+      random looks. Under 16&nbsp;px, about one patch of the glance, there is no clear gain (+3.7, interval &minus;1.3
+      to +8.2, only 31 clips). For 5% of the clips the detector finds no animal in any frame. The looks cannot help
+      there (20% right), but the memory can (74%), because the animal was seen in the clips before. One-frame clips
+      are the weakest, 63% right with memory. And 84% of the clips the final method gets wrong are also wrong when
+      every crop is encoded, so better choices of looks would not fix them.</p>
+    </div>
+
+    <h3 class="title is-4" id="memory">Visit memory</h3>
+    <img src="static/images/memory.png" alt="The fitted visit curve and accuracy by the time since the last clip" class="figure">
+    <p class="caption"><b>Figure 5.</b> (a) Share of consecutive clips of the training cameras with the same species,
+    by the time between them, and the fitted curve. The dashed line is \(v\), the part that is carried on. (b)
+    Accuracy on the test cameras by the time since the clip before, DINOv2 without and with memory.</p>
+    <div class="content has-text-justified">
+      <p>The memory helps when the clip before ended less than about an hour ago, and changes nothing after that,
+      as the fitted curve says. Over the four encoders it fixes 5.5% of the test clips and breaks 0.5%.</p>
     </div>
 
     <h3 class="title is-4" id="synthetic">Synthetic clips with a known <i>R</i></h3>
     <img src="static/images/synthetic.png" alt="Results on synthetic clips" class="figure">
-    <p class="caption"><b>Figure 3.</b> Synthetic clips sampled with a known correlation matrix (3 seeds &times;
+    <p class="caption"><b>Figure 6.</b> Synthetic clips sampled with a known correlation matrix (3 seeds &times;
     1,000 test clips, from <code>eyes/synthetic.py</code>). (a) Accuracy against the number of looks (mean &plusmn;
     standard deviation). (b) Accuracy against the shrinkage &lambda; of the within-frame table <i>A</i>. The grey
     band covers the &lambda; chosen per seed by held-out likelihood.</p>
@@ -384,32 +476,40 @@
       <p>Before using any real data, I tested the method on clips where the right answer is known. There the EIG
       does pick informative crops. Two looks lift accuracy from 37% to 74%, against
       44% for two random looks, and encoding all crops (55 passes) reaches
-      80%. Panel (b) is how I found change 1. With <i>A</i> taken straight from crop overlap
+      80%. Panel (b) is how I found the first change. With <i>A</i> taken straight from crop overlap
       (&lambda;&nbsp;=&nbsp;0), the four corner crops tile the frame, so <i>A</i> is singular and combining all
       crops drops to 45%. Shrinking <i>A</i> towards the identity brings it back up to
       80%.</p>
     </div>
 
-    <h3 class="title is-4" id="ddr">DDR: diabetic retinopathy photos (not solved yet)</h3>
+    <h3 class="title is-4" id="ddr">DDR: diabetic retinopathy photos (a null result)</h3>
     <div class="content has-text-justified">
-      <p>DDR's grading split has retina photos graded 0&ndash;4 for diabetic retinopathy, with 3,759 test photos
-      from the official list. Each photo is treated as a one-frame clip, so the glance is one pass. So far I have
-      only run the method <i>as proposed</i> here. Its crop classifier is still trained with the photo's grade on
-      every crop, which is the same failure that the empty class fixed on iWildCam.</p>
+      <p>DDR's grading split has retina photos graded 0&ndash;4 for diabetic retinopathy, with 3,759 test photos.
+      Each photo is a one-frame clip, so the glance is one pass and there is no visit memory. On DDR the looks did
+      not help, and I tried twice, each time with the comparison fixed before the test run.</p>
+      <p>At the midpoint the method as proposed lost about one point. Later I found that the linear heads on DDR had
+      barely been trained then. With the batch size of iWildCam they took about 50 steps. With the heads trained
+      properly the first test run was still a null result. Two EIG looks lost 1.9 to 3.1 points against the glance
+      (Table 6), and crop labels from DDR's lesion masks only made the loss smaller (0.9 to 1.2 points).</p>
+      <p>The looks worked on a copy of the photo that is 448&nbsp;px high, where a microaneurysm is about one pixel
+      wide. So I tried again with looks cut from the original photos, at 224, 448 or 896&nbsp;px, by the small or the
+      large encoder. I chose the variant on the official validation photos, which I had never used before, and ran
+      the test once. Looks by the large encoder at 896&nbsp;px were not finished when my rented GPU stopped, so I
+      chose among the other five. The large encoder at 448&nbsp;px won on validation, and on the test photos it lost
+      too, 0.9 to 2.8 points against the glance and 0.5 to 0.9 points against random looks (Table 7).</p>
+      <p>My explanation is that a species is in one place, so one good crop shows it. A grade is about the whole
+      retina, how many lesions there are and where. A crop with its own vote cannot say that. The whole photo at
+      448&nbsp;px in one pass helps the two DINO models by about 3.5 points, which fits this, but I have not tested
+      it on its own. Quadratic &kappa; goes up with any looks, because the looks make wrong grades closer to the true
+      one, but random looks raise it about as much.</p>
     </div>
-    <p class="caption"><b>Table 4.</b> DDR test photos, method as proposed, mean of 3 seeds. Each cell gives the
-    accuracy (%) with the quadratic &kappa; below it (the usual DDR metric). The best pair is an oracle that knows
-    the label, so it shows how much the right two crops could add.</p>
-    <div class="table-container"><table class="table results-table ddr-table"><thead><tr><th>Encoder</th><th>Glance<br><span>1 pass</span></th><th>Random looks<br><span>3 passes</span></th><th>Eyes as proposed<br><span>3 passes</span></th><th>High-res (B1)<br><span>4 passes</span></th><th>All crops<br><span>10 passes</span></th><th>Best pair (oracle)<br><span>3 passes</span></th></tr></thead><tbody><tr><td>CLIP</td><td>61.6<span>&kappa; 0.59</span></td><td>61.6<span>&kappa; 0.63</span></td><td>60.6<span>&kappa; 0.64</span></td><td>61.0<span>&kappa; 0.58</span></td><td>60.6<span>&kappa; 0.64</span></td><td>71.8<span>&kappa; 0.77</span></td></tr><tr><td>DINOv2</td><td>64.1<span>&kappa; 0.63</span></td><td>64.0<span>&kappa; 0.67</span></td><td>63.2<span>&kappa; 0.67</span></td><td>66.3<span>&kappa; 0.67</span></td><td>61.6<span>&kappa; 0.66</span></td><td>75.5<span>&kappa; 0.80</span></td></tr><tr><td>DINOv3</td><td>64.7<span>&kappa; 0.64</span></td><td>64.2<span>&kappa; 0.67</span></td><td>63.2<span>&kappa; 0.67</span></td><td>67.1<span>&kappa; 0.68</span></td><td>60.9<span>&kappa; 0.67</span></td><td>74.5<span>&kappa; 0.79</span></td></tr><tr><td>SigLIP 2</td><td>61.8<span>&kappa; 0.60</span></td><td>61.6<span>&kappa; 0.65</span></td><td>60.5<span>&kappa; 0.65</span></td><td>61.1<span>&kappa; 0.59</span></td><td>59.9<span>&kappa; 0.66</span></td><td>72.3<span>&kappa; 0.78</span></td></tr></tbody></table></div>
-    <div class="content has-text-justified">
-      <p>As on iWildCam before the fixes, the looks that this EIG picks lower accuracy by about one point, and
-      encoding all crops lowers it by 1 to 4 points. Quadratic &kappa; also counts how far a wrong grade is from the true one.
-      It goes up with any looks, but random looks raise it just as much, so the EIG as proposed does not find better
-      crops than chance. Only the 2&times; high-resolution pass helps accuracy, and only for the two DINO encoders.
-      The detail is in the photos, though, because the best pair of crops is about 10 points above the glance. My
-      planned fix is to label crops with DDR's lesion masks, which would play the role the animal boxes play on
-      iWildCam.</p>
-    </div>
+    <p class="caption"><b>Table 6.</b> First DDR test run, method as proposed with trained heads, mean of 3 seeds.
+    Each cell gives the accuracy (%) with the quadratic &kappa; under it. The best pair knows the grade, so it only
+    shows how much the right two crops could add.</p>
+    <div class="table-container"><table class="table results-table ddr-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Glance only</td><td>67.8<span>&kappa; 0.65</span></td><td>69.1<span>&kappa; 0.67</span></td><td>65.2<span>&kappa; 0.60</span></td><td>65.8<span>&kappa; 0.61</span></td></tr><tr><td>2 random looks</td><td>66.3<span>&kappa; 0.68</span></td><td>66.7<span>&kappa; 0.68</span></td><td>63.8<span>&kappa; 0.64</span></td><td>63.9<span>&kappa; 0.65</span></td></tr><tr><td>2 looks by attention (B3)</td><td>66.8<span>&kappa; 0.68</span></td><td>68.3<span>&kappa; 0.70</span></td><td>63.5<span>&kappa; 0.64</span></td><td>&ndash;</td></tr><tr><td><b>2 looks by EIG</b></td><td>65.4<span>&kappa; 0.68</span></td><td>66.1<span>&kappa; 0.69</span></td><td>63.3<span>&kappa; 0.66</span></td><td>63.2<span>&kappa; 0.66</span></td></tr><tr><td>Every crop</td><td>63.3<span>&kappa; 0.67</span></td><td>63.1<span>&kappa; 0.68</span></td><td>61.9<span>&kappa; 0.65</span></td><td>61.7<span>&kappa; 0.67</span></td></tr><tr><td>Whole photo at 448 px (B1)</td><td>71.3<span>&kappa; 0.70</span></td><td>71.2<span>&kappa; 0.70</span></td><td>64.9<span>&kappa; 0.59</span></td><td>65.6<span>&kappa; 0.58</span></td></tr><tr><td>Best pair (knows the grade)</td><td>77.8<span>&kappa; 0.80</span></td><td>77.4<span>&kappa; 0.80</span></td><td>73.7<span>&kappa; 0.76</span></td><td>73.9<span>&kappa; 0.77</span></td></tr><tr><td>EIG minus glance (points)</td><td>-2.4<span>[-3.4, -1.5]</span></td><td>-3.1<span>[-4.0, -2.0]</span></td><td>-1.9<span>[-2.9, -0.9]</span></td><td>-2.6<span>[-3.6, -1.6]</span></td></tr><tr><td>EIG minus random (points)</td><td>-0.9<span>[-1.4, -0.5]</span></td><td>-0.7<span>[-1.1, -0.2]</span></td><td>-0.6<span>[-1.0, -0.2]</span></td><td>-0.7<span>[-1.1, -0.3]</span></td></tr></tbody></table></div>
+    <p class="caption"><b>Table 7.</b> Second DDR attempt on the test photos, looks cut from the original photos and
+    encoded at 448&nbsp;px by the large encoder, mean of 3 seeds.</p>
+    <div class="table-container"><table class="table results-table ddr-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Glance only</td><td>67.9<span>&kappa; 0.65</span></td><td>69.2<span>&kappa; 0.67</span></td><td>65.5<span>&kappa; 0.61</span></td><td>65.9<span>&kappa; 0.61</span></td></tr><tr><td>2 random looks</td><td>67.7<span>&kappa; 0.69</span></td><td>68.7<span>&kappa; 0.70</span></td><td>64.1<span>&kappa; 0.64</span></td><td>63.6<span>&kappa; 0.64</span></td></tr><tr><td>2 looks by attention (B3)</td><td>67.7<span>&kappa; 0.69</span></td><td>69.7<span>&kappa; 0.71</span></td><td>63.4<span>&kappa; 0.63</span></td><td>&ndash;</td></tr><tr><td><b>2 looks by EIG</b></td><td>67.0<span>&kappa; 0.69</span></td><td>68.1<span>&kappa; 0.71</span></td><td>63.2<span>&kappa; 0.65</span></td><td>63.1<span>&kappa; 0.65</span></td></tr><tr><td>EIG decides how many</td><td>68.6<span>&kappa; 0.69</span></td><td>68.3<span>&kappa; 0.70</span></td><td>64.4<span>&kappa; 0.64</span></td><td>64.3<span>&kappa; 0.64</span></td></tr><tr><td>Every crop</td><td>64.8<span>&kappa; 0.68</span></td><td>65.9<span>&kappa; 0.69</span></td><td>62.3<span>&kappa; 0.65</span></td><td>61.6<span>&kappa; 0.65</span></td></tr><tr><td>Whole photo at 448 px (B1)</td><td>71.4<span>&kappa; 0.70</span></td><td>71.8<span>&kappa; 0.70</span></td><td>65.3<span>&kappa; 0.60</span></td><td>65.7<span>&kappa; 0.59</span></td></tr><tr><td>Best pair (knows the grade)</td><td>78.5<span>&kappa; 0.80</span></td><td>78.5<span>&kappa; 0.80</span></td><td>74.0<span>&kappa; 0.75</span></td><td>74.4<span>&kappa; 0.77</span></td></tr><tr><td>EIG minus glance (points)</td><td>-0.9<span>[-2.0, +0.2]</span></td><td>-1.1<span>[-2.3, -0.1]</span></td><td>-2.4<span>[-3.4, -1.3]</span></td><td>-2.8<span>[-3.9, -1.7]</span></td></tr><tr><td>EIG minus random (points)</td><td>-0.6<span>[-1.2, -0.1]</span></td><td>-0.6<span>[-1.2, -0.1]</span></td><td>-0.9<span>[-1.4, -0.4]</span></td><td>-0.5<span>[-1.0, +0.0]</span></td></tr></tbody></table></div>
   </div>
 </section>
 
@@ -417,20 +517,19 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">What went wrong first</h2>
     <img src="static/images/diagnosis.png" alt="Diagnosis of the first failure mode" class="figure">
-    <p class="caption"><b>Figure 4.</b> Diagnosis of the first failure mode (DINOv2). (a) Top-1 accuracy of the crop
-    classifier on crops that contain the animal, trained with clip labels or with an empty class (seed 0). The
-    dashed line is the glance on whole frames. (b) Share of the two selected looks that land on a crop containing
-    the animal (3 seeds). The dashed line is chance. MegaDetector boxes are used only for this measurement.</p>
+    <p class="caption"><b>Figure 7.</b> The first failure, found before the midpoint (DINOv2). (a) Top-1 accuracy of
+    the crop classifier on crops that contain the animal, trained with clip labels or with an empty class (seed 0).
+    The dashed line is the glance on whole frames. (b) Share of the two selected looks that land on a crop
+    containing the animal (3 seeds). The dashed line is chance. MegaDetector boxes are used only for this
+    measurement.</p>
     <div class="content has-text-justified">
-      <p>I used MegaDetector boxes to find where the method was failing. The boxes are never used at test time. A
-      crop classifier trained with the clip label on every crop was right on 43% of the crops that contain the
-      animal (a), and the proposed selection picked such crops at the chance rate (b). On top of that, the fusion
-      rule treated the near-zero vote of a background crop as evidence against the glance. With the four changes
-      from the abstract, the crop classifier's accuracy on animal crops goes up to 86%, and 96% of the selected
-      crops contain the animal.</p>
-    </div>
-    <div class="content has-text-justified">
-      <p>The <i>Before and after the fix</i> videos above show both versions on four test clips.</p>
+      <p>In the method as proposed every extra crop lowered the accuracy. I used MegaDetector boxes to find out why.
+      A crop classifier trained with the clip label on every crop was right on 43% of the crops that contain the
+      animal (a), and the proposed selection picked such crops at about the chance rate (b). On top of that, the
+      fusion rule treated the near-zero vote of a background crop as evidence against the glance. With the empty
+      class and the other midpoint changes, the crop classifier's accuracy on animal crops went up to 86%, and
+      96% of the selected crops contained the animal. In the final method 95&ndash;97% do. The <i>Before and
+      after</i> videos above show both versions on four test clips.</p>
     </div>
   </div>
 </section>
@@ -439,9 +538,9 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 43 tests, no data needed
+.venv/bin/python -m pytest                          # 64 tests, no data needed
 PYTHONPATH=. python scripts/synthetic_study.py      # the method on synthetic clips, no data needed
-# full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; run_eval -&gt; summarize (README.md)</code></pre>
+# full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh (README.md)</code></pre>
   </div>
 </section>
 
@@ -451,7 +550,9 @@ PYTHONPATH=. python scripts/synthetic_study.py      # the method on synthetic cl
       <div class="column is-8">
         <div class="content">
           <p>The data is WILDS iWildCam v2.0, plus the MegaDetector v4 boxes from the iWildCam 2022 metadata
-          (CDLA-Permissive). The frozen encoders are CLIP B/16, SigLIP&nbsp;2 B/16, DINOv2 B/14 and DINOv3 B/16.</p>
+          (CDLA-Permissive), and the DDR grading set (CC BY-NC-SA 4.0). The frozen encoders are CLIP B/16 and L/14,
+          SigLIP&nbsp;2 B/16 and So400m/14, DINOv2 B/14 and L/14, and DINOv3 B/16 and L/16, each under its own
+          licence.</p>
           <p>This page uses the <a href="https://github.com/nerfies/nerfies.github.io">Nerfies</a> project page
           template, licensed under a <a rel="license" href="http://creativecommons.org/licenses/by-sa/4.0/">Creative
           Commons Attribution-ShareAlike 4.0 International License</a>.</p>

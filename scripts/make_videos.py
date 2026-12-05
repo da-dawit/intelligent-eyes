@@ -396,7 +396,7 @@ def teaser_frame(p, st, encoder):
     T = len(p.frames)
     x, w = 868, TSR_SIZE[0] - 868 - 32
     swatch_title(d, p, x, 100, size=26)
-    d.text((x, 134), f"{encoder}, frozen", font=font(20), fill=MUTED, anchor="lm")
+    d.text((x, 134), encoder, font=font(20), fill=MUTED, anchor="lm")
     status_line(d, st, x, 182, size=20, room=w)
     beliefs(d, p, st, x, 214, w, 62, stacked=True)
     d.text((x, 500), "encoder passes", font=font(19), fill=MUTED, anchor="lm")
@@ -642,7 +642,7 @@ def main():
     ap.add_argument("--proposed", default="", help="dump of the method as proposed (with --final: compare + teaser)")
     ap.add_argument("--final", default="", help="dump of the final method")
     ap.add_argument("--clips", default="", help="comma-separated clip ids for the side-by-side videos, in order")
-    ap.add_argument("--encoder", default="DINOv2", help="name shown in the teaser")
+    ap.add_argument("--encoder", default="DINOv2-B glances, DINOv2-L looks", help="encoders named in the teaser")
     ap.add_argument("--compare", type=int, default=4, help="side-by-side videos")
     ap.add_argument("--teaser", type=int, default=3, help="clips in the teaser")
     ap.add_argument("--baselines", default="", help="dump of the final method: baseline grid videos")

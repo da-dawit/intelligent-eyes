@@ -1,17 +1,16 @@
-"""Build the project page docs/project_page/index.html, its figures, and (with make_videos.py) its videos.
+"""Build the project page docs/project_page/index.html and its figures. The videos come from make_videos.py.
 
-    python scripts/make_project_page.py --final-dump final.pkl
+    python scripts/make_project_page.py --final-dump final_dinov2.pkl
 
-Layout and styles follow the Nerfies project page (CC BY-SA 4.0, credited in the footer). All files
-are local, so the page also works offline. Numbers come from results/iwildcam/, for the method as
-proposed (<encoder>) and the final method (<encoder>-boxes-preview-gated-tau). MegaDetector boxes are
-used only to measure where looks land. The method never sees them.
-Figures are drawn at the size they are shown (10 in = the 960 px page column) in a plain paper style,
-and the HTML captions explain them. The benchmark tables also read the ablation runs, results/ddr/ and
-results/synthetic/summary.md. The midpoint memo PDF is copied next to the page, so
-docs/project_page/ is a complete site (GitHub Pages serves docs/ from main).
+Layout and styles follow the Nerfies project page (CC BY-SA 4.0, credited in the footer). All files are local, so the
+page also works offline. The numbers come from the test runs in results/final/ (final method and ablations, written by
+scripts/final_test.sh, plus the two DDR attempts) and from the midpoint runs in results/iwildcam/ (the method as
+proposed is <encoder>, the midpoint method <encoder>-boxes-preview-gated-tau). The figures of the final report
+(docs/figures/, scripts/make_figures.py) are copied next to the page. MegaDetector boxes are used only to measure where
+looks land, never by the method. docs/project_page/ is a complete site (GitHub Pages serves docs/ from main).
 """
 import argparse
+import json
 import pickle
 import re
 import shutil
@@ -26,14 +25,17 @@ import pandas as pd  # noqa: E402
 from PIL import Image  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eyes import paths  # noqa: E402
 from eyes.boxes import crop_labels, load_detections  # noqa: E402
 from eyes.controller import run  # noqa: E402
 from eyes.geometry import boxes  # noqa: E402
-from summarize import THRESH, encoder_summary  # noqa: E402
+from summarize_final import diff, runs_of  # noqa: E402
 
-ENCODERS = [("clip", "CLIP"), ("dinov2", "DINOv2"), ("dinov3", "DINOv3"), ("siglip2", "SigLIP 2")]
-FINAL = "-boxes-preview-gated-tau"
+ENCODERS = [("dinov2", "DINOv2"), ("dinov3", "DINOv3"), ("clip", "CLIP"), ("siglip2", "SigLIP 2")]
+LOOKER = dict(dinov2="dinov2l", dinov3="dinov3l", clip="clipl", siglip2="siglip2so")
+FINAL_ROOT = paths.REPO / "results" / "final"
+MID = "-boxes-preview-gated-tau"                                       # the midpoint method
 C_FINAL, C_FIRST, C_RANDOM, C_REF, C_BASE = "#1f77b4", "#ff7f0e", "#2ca02c", "#7f7f7f", "#b0b0b0"
 plt.rcParams.update({
     "font.family": "serif", "font.serif": ["Times New Roman", "Times", "DejaVu Serif"], "mathtext.fontset": "stix",
@@ -43,12 +45,13 @@ plt.rcParams.update({
     "savefig.pad_inches": 0.04})
 
 
-def seeds(run_name, dataset="iwildcam"):
-    return sorted((paths.RESULTS / dataset / run_name).glob("seed*/clips.csv.gz"))
+def final_tag(enc, flags="-boxes-preview-gated-mem-bal1-cal"):
+    return f"{enc}_{LOOKER[enc]}{flags}"
 
 
-def load(run_name, dataset="iwildcam"):
-    return pd.concat([pd.read_csv(f).assign(seed=f.parent.name) for f in seeds(run_name, dataset)])
+def load(run_name, root=None, dataset="iwildcam"):
+    files = sorted(((root or paths.RESULTS) / dataset / run_name).glob("seed*/clips.csv.gz"))
+    return pd.concat([pd.read_csv(f).assign(seed=f.parent.name) for f in files])
 
 
 def acc(r, m):
@@ -58,31 +61,38 @@ def acc(r, m):
 
 def acc_seeds(r, m):
     """Accuracy (%) per seed. For random looks this also averages over the draws."""
+    return 100 * r[r.method == m].groupby("seed").correct.mean().values
+
+
+def looks_per_clip(r, m):
     x = r[r.method == m]
-    return 100 * x.groupby("seed").correct.mean().values
+    return float((x.passes - x["T"]).mean())
+
+
+METHODS = [("glance", "Glance", "T"), ("random_b2", "Random", "T+2"), ("motion_b2", "Motion (B4)", "T+2"),
+           ("attention_b2", "Attention (B3)", "T+2"), ("eyesmix_b2", "Final method", "T+2"),
+           ("eyesmix_stop", "Final + stopping", "looks"), ("all9", "Every crop", "10T")]
 
 
 def numbers():
+    """Test accuracy of every method of the final run, with and without visit memory, and of the earlier versions."""
     out = {}
     for enc, name in ENCODERS:
-        first, final = load(enc), load(enc + FINAL)
-        looks = final[final.method == "eyesmix_stop"].passes.mean() - final[final.method == "glance"].passes.mean()
-        out[enc] = dict(
-            name=name,
-            first=dict(glance=acc(first, "glance"), eyes=[acc(first, f"eyes_b{b}") for b in (1, 2, 3, 4)],
-                       curve=[acc_seeds(first, "glance")] + [acc_seeds(first, f"eyes_b{b}") for b in (1, 2, 3, 4)]),
-            final=dict(glance=acc(final, "glance"), eyes=[acc(final, f"eyesmix_b{b}") for b in (1, 2, 3, 4)],
-                       random=[acc(final, f"random_b{b}") for b in (1, 2, 3, 4)], all9=acc(final, "all9"),
-                       stop=acc(final, "eyesmix_stop"), stop_looks=float(looks),
-                       motion=acc(final, "motion_b2"), attention=acc(final, "attention_b2"),
-                       hires=acc(final, "hires"), best_pair=acc(final, "best_pair"),
-                       curve=[acc_seeds(final, "glance")] + [acc_seeds(final, f"eyesmix_b{b}") for b in (1, 2, 3, 4)],
-                       random_curve=[acc_seeds(final, "glance")] + [acc_seeds(final, f"random_b{b}") for b in (1, 2, 3, 4)]))
+        F, first, mid = load(final_tag(enc), FINAL_ROOT), load(enc), load(enc + MID)
+        d = dict(name=name, proposed=acc(first, "eyes_b2"), midpoint=acc(mid, "eyesmix_b2"), T=float(F[F.method == "glance"]["T"].mean()))
+        for m, _, _ in METHODS:
+            d[m] = (acc(F, m + "_mem"), acc(F, m))
+        d["stop_looks"] = (looks_per_clip(F, "eyesmix_stop_mem"), looks_per_clip(F, "eyesmix_stop"))
+        d["curve"] = [acc_seeds(F, "glance")] + [acc_seeds(F, f"eyesmix_b{b}") for b in (1, 2, 3, 4)]
+        d["curve_mem"] = [acc_seeds(F, "glance_mem")] + [acc_seeds(F, f"eyesmix_b{b}_mem") for b in (1, 2, 3, 4)]
+        d["random_curve"] = [acc_seeds(F, "glance")] + [acc_seeds(F, f"random_b{b}") for b in (1, 2, 3, 4)]
+        d["first_curve"] = [acc_seeds(first, "glance")] + [acc_seeds(first, f"eyes_b{b}") for b in (1, 2, 3, 4)]
+        out[enc] = d
     return out
 
 
-def look_hits(frames, encoders=("dinov2",)):
-    """Share of the 2 looks (3 seeds) that land on a crop holding the animal, per encoder.
+def look_hits(frames):
+    """Share of the 2 looks (3 seeds) that land on a crop holding the animal.
 
     Only crops that clearly hold the animal or clearly don't are counted (crop_labels in eyes/boxes.py).
     The boxes are used only to measure this."""
@@ -102,58 +112,69 @@ def look_hits(frames, encoders=("dinov2",)):
         return 100 * hit / max(tot, 1)
 
     c = content[frames.index[frames.split == "test"].values]
-    chance = 100 * (c == 1).sum() / (c >= 0).sum()
-    out = {}
-    for enc in encoders:
-        first, final = load(enc), load(enc + FINAL)
-        out[enc] = dict(chance=chance, random=share(final, "random_b2"), eig_first=share(first, "eyes_b2"),
-                        motion=share(final, "motion_b2"), attention=share(final, "attention_b2"),
-                        eig_final=share(final, "eyesmix_b2"))
+    out = dict(chance=100 * (c == 1).sum() / (c >= 0).sum())
+    first, mid = load("dinov2"), load("dinov2" + MID)
+    out.update(random=share(mid, "random_b2"), eig_first=share(first, "eyes_b2"), motion=share(mid, "motion_b2"),
+               attention=share(mid, "attention_b2"), eig_mid=share(mid, "eyesmix_b2"))
+    out["final"] = {enc: share(load(final_tag(enc), FINAL_ROOT), "eyesmix_b2") for enc, _ in ENCODERS}
     return out
 
 
-# Each row adds one change to the row above (README, "Changes from the proposal").
-# Entries are (label, run suffix, rule).
-LADDER = [("As proposed", "", "eyes"),
-          ("+ empty class for crops (change 2)", "-boxes", "eyes"),
-          ("+ look predictor starts from a guess (6)", "-boxes-preview", "eyes"),
-          ("+ gated fusion (3)", "-boxes-preview-gated", "eyes"),
-          ("+ two-branch EIG (5)", "-boxes-preview-gated", "eyesmix"),
-          ("+ shared crop error &tau; in <i>R</i> (4), final", FINAL, "eyesmix")]
+# One part of the final method removed at a time, with visit memory (docs/final_protocol.md).
+# Entries are (label, run of the ablation or None for the final run itself, method).
+ABLATION = [("Larger encoder for the looks", lambda e: f"{e}-boxes-preview-gated-mem-bal1-cal", "eyesmix_b2_mem"),
+            ("Visit memory", None, "eyesmix_b2"),
+            ("Balanced training cameras", lambda e: final_tag(e, "-boxes-preview-gated-mem-cal"), "eyesmix_b2_mem"),
+            ("Empty class for crops (6), with (7), (9), (10)", lambda e: final_tag(e, "-mem-bal1-cal"), "eyes_b2_mem"),
+            ("Gated fusion (7)", lambda e: final_tag(e, "-boxes-preview-mem-bal1-cal"), "eyesmix_b2_mem"),
+            ("Shared crop error (8) put back", lambda e: final_tag(e, "-boxes-preview-gated-tau-mem-bal1-cal"), "eyesmix_b2_mem"),
+            ("Two-branch EIG (9)", None, "eyes_b2_mem"),
+            ("Look predictor from a guess (10), with (9)", lambda e: final_tag(e, "-boxes-gated-mem-bal1-cal"), "eyes_b2_mem")]
 
 
-def ladder():
-    """Accuracy with 2 looks and with all crops after each change. None where a run has fewer than 3 seeds."""
+def ablation():
+    """Change in accuracy (points, 95% interval over cameras) when one part is removed, per encoder."""
     out = {}
     for enc, _ in ENCODERS:
-        for i, (_, suffix, rule) in enumerate(LADDER):
-            if len(seeds(enc + suffix)) < 3:
-                out[enc, i] = None
-                continue
-            r = load(enc + suffix)
-            out[enc, i] = (acc(r, f"{rule}_b2"), acc(r, "all9"))
+        F = runs_of(final_tag(enc), False, FINAL_ROOT)
+        for i, (_, tag, m) in enumerate(ABLATION):
+            R = F if tag is None else runs_of(tag(enc), False, FINAL_ROOT)
+            out[enc, i] = diff(R, m, F, "eyesmix_b2_mem")
     return out
 
 
-def proposal_metrics():
-    """The proposal's success metrics for the final method on iWildCam (scripts/summarize.py)."""
-    return {enc: encoder_summary(paths.RESULTS / "iwildcam" / (enc + FINAL))[0] for enc, _ in ENCODERS}
+def history():
+    """Final method against the midpoint method on the same test clips, with the interval over cameras."""
+    out = {}
+    for enc, _ in ENCODERS:
+        F, mid = runs_of(final_tag(enc), False, FINAL_ROOT), runs_of(enc + MID, False)
+        out[enc] = diff(F, "eyesmix_b2_mem", mid, "eyesmix_b2")
+    return out
 
 
-DDR_METHODS = [("glance", "Glance", "1"), ("random_b2", "Random looks", "3"), ("eyes_b2", "Eyes as proposed", "3"),
-               ("hires", "High-res (B1)", "4"), ("all9", "All crops", "10"), ("best_pair", "Best pair (oracle)", "3")]
+def md_section(text, title):
+    """Rows (lists of cell strings) of the first markdown table after the heading that starts with `title`."""
+    lines = text.splitlines()
+    i = next(i for i, line in enumerate(lines) if line.startswith("#") and line.lstrip("# ").startswith(title))
+    i = next(j for j in range(i + 1, len(lines)) if lines[j].startswith("|"))
+    rows = []
+    for line in lines[i + 2:]:
+        if not line.startswith("|"):
+            break
+        rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+    return rows
+
+
+def metrics():
+    """The success metrics of the proposal for the final method with visit memory, as written by summarize_final.py."""
+    return md_section((FINAL_ROOT / "iwildcam" / "final.md").read_text(), "Success metrics of the proposal, final method with visit memory")
 
 
 def ddr():
-    """Accuracy and quadratic kappa per method on DDR (one photo per clip, grades 0-4), method as proposed."""
-    out = {}
-    for enc, _ in ENCODERS:
-        if len(seeds(enc, "ddr")) < 3:
-            continue
-        r = load(enc, "ddr")
-        official = encoder_summary(paths.RESULTS / "ddr" / enc, ordinal=True)[0]["official"]
-        out[enc] = {m: (acc(r, m), official[m][1]) for m, _, _ in DDR_METHODS if m in official}
-    return out
+    """Both DDR test runs: the first one (A, method as proposed with trained heads) and the second attempt."""
+    first = md_section((FINAL_ROOT / "ddr" / "ddr_final.md").read_text(), "A: as proposed")
+    second = md_section((FINAL_ROOT / "ddr2" / "test.md").read_text(), "DDR second attempt, test photos")
+    return first, second
 
 
 def md_table(text, first_header):
@@ -186,18 +207,17 @@ def letter(ax, ch, x=-0.02, y=1.0):
 
 
 def fig_curves(data, out):
-    """Accuracy against the number of looks; mean and standard deviation over the 3 seeds."""
+    """Accuracy against the number of looks, without visit memory; mean and standard deviation over the 3 seeds."""
     fig, axes = plt.subplots(1, 4, figsize=(10, 2.55), layout="constrained")
     x = np.arange(5)
     for ax, (enc, _) in zip(axes, ENCODERS):
         d = data[enc]
-        for ys, col, mk, lab in ((d["first"]["curve"], C_FIRST, "D", "as proposed"),
-                                 (d["final"]["random_curve"], C_RANDOM, "s", "random looks"),
-                                 (d["final"]["curve"], C_FINAL, "o", "final method")):
+        for ys, col, mk, lab in ((d["first_curve"], C_FIRST, "D", "as proposed"), (d["random_curve"], C_RANDOM, "s", "random looks"),
+                                 (d["curve"], C_FINAL, "o", "final method")):
             m = np.array([v.mean() for v in ys])
             s = np.array([v.std() for v in ys])
             ax.errorbar(x, m, yerr=s, color=col, marker=mk, capsize=2, label=lab, ms=4.5)
-        ax.axhline(d["final"]["all9"], color=C_REF, ls="--", lw=1, label="all crops ($10T$ passes)")
+        ax.axhline(d["all9"][1], color=C_REF, ls="--", lw=1, label="every crop ($10T$ passes)")
         ax.set_xticks(x)
         ax.set_xlabel("looks per clip")
         ax.set_title(d["name"], fontsize=12)
@@ -209,7 +229,8 @@ def fig_curves(data, out):
 
 
 def fig_diagnosis(hits, out):
-    """Panel a is the crop classifier alone (scripts/diagnose_crops.py, DINOv2 seed 0), panel b where 2 looks land."""
+    """The midpoint diagnosis. Panel a is the crop classifier alone (scripts/diagnose_crops.py, DINOv2 seed 0), panel b
+    where 2 looks land with the method as proposed, the baselines and the midpoint method."""
     fig, (a, b) = plt.subplots(1, 2, figsize=(10, 2.5), layout="constrained", gridspec_kw={"width_ratios": [1, 1.7]})
     a.bar([0, 1], [42.9, 85.5], width=0.55, color=[C_FIRST, C_FINAL])
     a.axhline(62.5, color=C_REF, ls="--", lw=1, label="glance, whole frame")
@@ -221,8 +242,8 @@ def fig_diagnosis(hits, out):
     a.set_yticks([0, 20, 40, 60, 80, 100])
     a.set_ylabel("top-1, animal crops (%)")
     letter(a, "a", x=-0.2)
-    names = ["random", "proposed", "motion", "attention", "final"]
-    vals = [hits["random"], hits["eig_first"], hits["motion"], hits["attention"], hits["eig_final"]]
+    names = ["random", "proposed", "motion", "attention", "midpoint"]
+    vals = [hits["random"], hits["eig_first"], hits["motion"], hits["attention"], hits["eig_mid"]]
     b.bar(np.arange(5), vals, width=0.6, color=[C_RANDOM, C_FIRST, C_BASE, C_BASE, C_FINAL])
     b.axhline(hits["chance"], color=C_REF, ls="--", lw=1, label="chance")
     b.legend(loc="upper left")
@@ -269,7 +290,7 @@ def fig_synthetic(syn, out):
 def fig_method(dump, frames, out, clip_id=None):
     """Method figure. Panels are (a) the glance frames, (b) P(animal) per crop, (c) the selected crop at 2x
     and (d) the posterior."""
-    D = pickle.load(open(dump, "rb"))
+    D = pickle.load(open(dump, "rb"))                                  # a small dump with the chosen clips
     cats = pd.read_csv(paths.DATA / "raw" / "iwildcam_v2.0" / "categories.csv")
     name_of = dict(zip(cats["y"], cats["name"]))
     names = {i: (lambda n: n[:1].upper() + n[1:])(name_of[int(y)]) for i, y in enumerate(D["classes"])}
@@ -335,19 +356,46 @@ def fmt(v):
 
 
 def table_html(data):
-    head = ("<tr><th>Encoder</th><th>Glance<br><span>T</span></th><th>As proposed<br><span>T+2</span></th>"
-            "<th>Final<br><span>T+2</span></th><th>Final + stopping<br><span>looks/clip</span></th>"
-            "<th>Random<br><span>T+2</span></th><th>Motion (B4)<br><span>T+2</span></th>"
-            "<th>Attention (B3)<br><span>T+2</span></th><th>High-res (B1)<br><span>4T</span></th>"
-            "<th>All crops<br><span>10T</span></th></tr>")
+    """Table 1: every method of the final run, with visit memory, and without it in grey."""
+    head = "<tr><th>Encoder</th>" + "".join(f"<th>{lab}<br><span>{n}</span></th>" for _, lab, n in METHODS) + "</tr>"
     rows = []
     for enc, _ in ENCODERS:
-        d, f = data[enc], data[enc]["final"]
-        rows.append(f"<tr><td>{d['name']}</td><td>{fmt(f['glance'])}</td><td>{fmt(d['first']['eyes'][1])}</td>"
-                    f"<td><b>{fmt(f['eyes'][1])}</b></td><td>{fmt(f['stop'])} ({f['stop_looks']:.1f})</td>"
-                    f"<td>{fmt(f['random'][1])}</td><td>{fmt(f['motion'])}</td><td>{fmt(f['attention'])}</td>"
-                    f"<td>{fmt(f['hires'])}</td><td>{fmt(f['all9'])}</td></tr>")
-    return f"<table class=\"table results-table\"><thead>{head}</thead><tbody>{''.join(rows)}</tbody></table>"
+        d, cells = data[enc], []
+        for m, _, _ in METHODS:
+            mem, plain = d[m]
+            extra = f" ({d['stop_looks'][0]:.1f})" if m == "eyesmix_stop" else ""
+            big = f"<b>{fmt(mem)}</b>" if m == "eyesmix_b2" else fmt(mem)
+            cells.append(f"<td>{big}{extra}<span>{fmt(plain)}</span></td>")
+        rows.append(f"<tr><td>{d['name']}</td>{''.join(cells)}</tr>")
+    return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+
+
+def cost_html(lat, data):
+    """Table 2: encoder time per clip on my laptop, for the mean clip length, next to the accuracy with memory."""
+    head = ("<tr><th>Encoder</th><th>Glance<br><span>ms</span></th><th>Glance + 2 looks<br><span>ms</span></th>"
+            "<th>Every crop<br><span>ms</span></th><th>Glance<br><span>accuracy</span></th><th>Final method<br><span>accuracy</span></th>"
+            "<th>Every crop<br><span>accuracy</span></th></tr>")
+    rows = []
+    for enc, name in ENCODERS:
+        g, l, T = lat[enc], lat[LOOKER[enc]], data[enc]["T"]
+        glance = g["glance_7"] * T / 7
+        two, every = glance + 2 * l["one_look"], glance + 9 * T * l["all_crops_63"] / 63
+        d = data[enc]
+        rows.append(f"<tr><td>{name}</td><td>{glance:.0f}</td><td>{two:.0f}</td><td>{every:.0f}</td>"
+                    f"<td>{fmt(d['glance'][0])}</td><td><b>{fmt(d['eyesmix_b2'][0])}</b></td><td>{fmt(d['all9'][0])}</td></tr>")
+    return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+
+
+def history_html(data, hist):
+    """Table 3: the method as proposed, the midpoint method and the final method, two looks each, on the same test clips."""
+    head = "<tr><th></th>" + "".join(f"<th>{n}</th>" for _, n in ENCODERS) + "</tr>"
+    lines = [("As proposed", "proposed"), ("Midpoint method", "midpoint")]
+    rows = [f"<tr><td>{lab}</td>" + "".join(f"<td>{fmt(data[e][k])}</td>" for e, _ in ENCODERS) + "</tr>" for lab, k in lines]
+    rows.append("<tr><td>Final method without memory</td>" + "".join(f"<td>{fmt(data[e]['eyesmix_b2'][1])}</td>" for e, _ in ENCODERS) + "</tr>")
+    rows.append("<tr><td>Final method</td>" + "".join(f"<td><b>{fmt(data[e]['eyesmix_b2'][0])}</b></td>" for e, _ in ENCODERS) + "</tr>")
+    rows.append("<tr><td>Final minus midpoint (points)</td>" + "".join(
+        f"<td>{hist[e][0]:+.1f}<span>[{hist[e][1]:+.1f}, {hist[e][2]:+.1f}]</span></td>" for e, _ in ENCODERS) + "</tr>")
+    return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
 
 
 def verdict(ok, note=""):
@@ -355,61 +403,56 @@ def verdict(ok, note=""):
     return f'<span class="verdict {word}"><i class="fas fa-{icon}"></i> {word}</span>' + (f"<span>{note}</span>" if note else "")
 
 
-def metrics_html(m, hits):
-    """The proposal's success metrics (metric 4 was dropped after the proposal feedback)."""
-    E = [e for e, _ in ENCODERS]
-    gain = [100 * m[e]["gain"][0] for e in E]
-    vs_rand = [100 * m[e]["vs_random"][0] for e in E]
-    rec_ok = [m[e]["recovered"] >= THRESH["recovered"] for e in E if m[e]["all9_gain"] >= THRESH["gain"]]
-    rho = [m[e]["spearman"] for e in E]
-    ece = [m[e]["ece_eyes"] for e in E]
-    ci = [f"{g:+.1f}<span>[{100 * m[e]['gain'][1]:.1f}, {100 * m[e]['gain'][2]:.1f}]</span>" for g, e in zip(gain, E)]
-    n1 = sum(g >= 100 * THRESH["gain"] for g in gain)
-    rows = [("1. Gain over the glance (points)", "&ge; 2 on 3 of 4 encoders", ci,
-             verdict(n1 >= 3, f"{n1} of 4")),
-            ("2. Gain over random looks (points)", "&ge; 1, mean", [f"{v:+.1f}" for v in vs_rand],
-             verdict(np.mean(vs_rand) >= 100 * THRESH["beats_random"], f"mean {np.mean(vs_rand):+.1f}")),
-            ("3. Share of the all-crops gain", "&ge; 2/3", [f"{m[e]['recovered']:.2f}" for e in E],
-             verdict(all(rec_ok))),
-            ("5. EIG ranks the looks (Spearman)", "&ge; 0.3, mean", [f"{v:.2f}" for v in rho],
-             verdict(np.mean(rho) >= THRESH["spearman"], f"mean {np.mean(rho):.2f}")),
-            ("6. Calibration error (ECE)", "&le; 0.05", [f"{v:.3f}" for v in ece],
-             verdict(max(ece) <= THRESH["ece"])),
-            ("Looks that land on the animal (%)", f"chance is {hits[E[0]]['chance']:.0f}",
-             [f"{hits[e]['eig_final']:.0f}" for e in E], "&ndash;")]
-    head = ("<tr><th>Metric</th><th>Threshold</th>" + "".join(f"<th>{n}</th>" for _, n in ENCODERS)
-            + "<th>Result</th></tr>")
-    body = "".join(f"<tr><td>{a}</td><td>{t}</td>" + "".join(f"<td>{c}</td>" for c in cells) + f"<td>{r}</td></tr>"
-                   for a, t, cells, r in rows)
-    return f'<table class="table results-table metrics-table"><thead>{head}</thead><tbody>{body}</tbody></table>'
+METRIC_NAMES = {"1.": "1. Gain over the glance (points)", "2.": "2. Gain over random looks (points)", "3.": "3. Share of the gain of every crop",
+                "4.": "4. Greedy pair against the best pair (dropped at the midpoint)", "5.": "5. EIG of eq. (3) ranks the looks (Spearman)",
+                "5b.": "5b. Two-branch EIG ranks the looks (Spearman)", "6.": "6. Calibration error (ECE)"}
 
 
-def ladder_html(lad):
-    head = ("<tr><th rowspan=\"2\">Change</th>" + "".join(f"<th colspan=\"2\" class=\"group\">{n}</th>" for _, n in ENCODERS)
-            + "</tr><tr>" + "<th>2 looks</th><th>all crops</th>" * len(ENCODERS) + "</tr>")
+def metrics_html(rows, hits):
+    """Table 4: the success metrics of the proposal, final method with visit memory (rows of final.md)."""
+    body = []
+    for name, thresh, *cells, result in rows:
+        label = METRIC_NAMES[name.split()[0]]
+        res = verdict(result == "pass") if result in ("pass", "fail") and not name.startswith("4.") else "&ndash;"
+        body.append(f"<tr><td>{label}</td><td>{thresh.replace('>=', '&ge;').replace('<=', '&le;')}</td>"
+                    + "".join(f"<td>{c}</td>" for c in cells) + f"<td>{res}</td></tr>")
+    body.append(f"<tr><td>Looks that land on the animal (%)</td><td>chance is {hits['chance']:.0f}</td>"
+                + "".join(f"<td>{hits['final'][e]:.0f}</td>" for e, _ in ENCODERS) + "<td>&ndash;</td></tr>")
+    head = "<tr><th>Metric</th><th>Threshold</th>" + "".join(f"<th>{n}</th>" for _, n in ENCODERS) + "<th>Result</th></tr>"
+    return f'<table class="table results-table metrics-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
+
+
+def ablation_html(ab):
+    """Table 5: change in accuracy when one part is removed, with visit memory, mean of the four encoders last."""
+    head = "<tr><th>Removed</th>" + "".join(f"<th>{n}</th>" for _, n in ENCODERS) + "<th>Mean</th></tr>"
     rows = []
-    for i, (label, _, _) in enumerate(LADDER):
-        cells = []
-        for enc, _ in ENCODERS:
-            v = lad[enc, i]
-            cells += ["&ndash;", "&ndash;"] if v is None else [fmt(v[0]), fmt(v[1])]
-        if i == len(LADDER) - 1:
-            cells = [f"<b>{c}</b>" for c in cells]
-        rows.append(f"<tr><td>{label}</td>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    for i, (label, _, _) in enumerate(ABLATION):
+        z = [ab[e, i] for e, _ in ENCODERS]
+        rows.append(f"<tr><td>{label}</td>" + "".join(f"<td>{v[0]:+.1f}<span>[{v[1]:+.1f}, {v[2]:+.1f}]</span></td>" for v in z)
+                    + f"<td><b>{np.mean([v[0] for v in z]):+.1f}</b></td></tr>")
     return f'<table class="table results-table ladder-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
 
 
-def ddr_html(d):
-    head = ("<tr><th>Encoder</th>" + "".join(f"<th>{lab}<br><span>{n} pass{'es' if n != '1' else ''}</span></th>" for _, lab, n in DDR_METHODS)
-            + "</tr>")
-    rows = []
-    for enc, name in ENCODERS:
-        if enc not in d:
+def ddr_html(rows, names):
+    """Table 6 or 7: accuracy (%) with quadratic kappa under it, per encoder, for the rows of a DDR table."""
+    head = "<tr><th></th>" + "".join(f"<th>{n}</th>" for _, n in ENCODERS) + "</tr>"
+    body = []
+    for row in rows:
+        if row[0] not in names:
             continue
-        cells = "".join("<td>&ndash;</td>" if m not in d[enc] else
-                        f"<td>{d[enc][m][0]:.1f}<span>&kappa; {d[enc][m][1]:.2f}</span></td>" for m, _, _ in DDR_METHODS)
-        rows.append(f"<tr><td>{name}</td>{cells}</tr>")
-    return f'<table class="table results-table ddr-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
+        cells = []
+        for c in row[1:]:
+            m = re.match(r"([\d.]+) \((?:kappa )?([\d.]+)\)", c)
+            cells.append(f"<td>{m.group(1)}<span>&kappa; {float(m.group(2)):.2f}</span></td>" if m else "<td>&ndash;</td>")
+        bold = names[row[0]].startswith("2 looks by EIG")
+        label = f"<b>{names[row[0]]}</b>" if bold else names[row[0]]
+        body.append(f"<tr><td>{label}</td>{''.join(cells)}</tr>")
+    for row in rows:
+        if row[0].startswith("**EIG - glance**") or row[0].startswith("**EIG - random**"):
+            what = "EIG minus glance (points)" if "glance" in row[0] else "EIG minus random (points)"
+            cells = "".join(f"<td>{c.split(' [')[0]}<span>[{c.split(' [')[1]}</span></td>" for c in row[1:])
+            body.append(f"<tr><td>{what}</td>{cells}</tr>")
+    return f'<table class="table results-table ddr-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
 
 
 def video_rows(video_dir, name):
@@ -460,7 +503,7 @@ def grid_items(video_dir, name, num):
         items.append((f"<i>{species}</i>", f"""
     <div class="video-block">
       {video_tag(f"static/videos/{file}")}
-      <p class="caption"><b>Video {num[0]}.</b> <i>{species}</i>, {T} frames. {who(panels.split(","), right, "encoders" if "encoders" in name else "methods")}</p>
+      <p class="caption"><b>Video {num[0]}.</b> <i>{species}</i>, {T} frame{"" if T == "1" else "s"}. {who(panels.split(","), right, "encoders" if "encoders" in name else "methods")}</p>
     </div>"""))
         num[0] += 1
     return tabbed(items)
@@ -478,7 +521,7 @@ def gallery_items(video_dir, num):
         items.append((label, f"""
     <div class="video-block card-block">
       {video_tag(f"static/videos/{file}")}
-      <p class="caption"><b>Video {num[0]}.</b> <i>{species}</i>, {T} frames. {took} {result}.</p>
+      <p class="caption"><b>Video {num[0]}.</b> <i>{species}</i>, {T} frame{"" if T == "1" else "s"}. {took} {result}.</p>
     </div>"""))
         num[0] += 1
     return tabbed(items)
@@ -491,7 +534,23 @@ def compare_items(video_dir, num):
         items.append((f"<i>{species}</i>", f"""
     <div class="video-block">
       {video_tag(f"static/videos/{file}")}
-      <p class="caption"><b>Video {num[0]}.</b> <i>{species}</i>, {T} frames.</p>
+      <p class="caption"><b>Video {num[0]}.</b> <i>{species}</i>, {T} frame{"" if T == "1" else "s"}.</p>
+    </div>"""))
+        num[0] += 1
+    return tabbed(items)
+
+
+def visit_items(video_dir, num):
+    """Clip tabs for the visit memory videos. Rows are file, species, clips, right without and with memory, minutes."""
+    items = []
+    for file, species, n, plain, mem, minutes in video_rows(video_dir, "visits.txt"):
+        span = f"over {minutes} minutes" if int(minutes) > 1 else "within a minute"
+        label = f"<i>{species}</i>" + ("" if int(mem) >= int(plain) else ' <span class="tab-note">worse</span>')
+        items.append((label, f"""
+    <div class="video-block">
+      {video_tag(f"static/videos/{file}")}
+      <p class="caption"><b>Video {num[0]}.</b> {n} clips in a row at one camera, {span}, starting with <i>{species}</i>.
+      Without memory {plain} of {n} are right, with memory {mem} of {n}.</p>
     </div>"""))
         num[0] += 1
     return tabbed(items)
@@ -558,49 +617,66 @@ pre { white-space: pre; overflow-x: auto; }
 """
 
 
+DDR_NAMES = {"glance only": "Glance only", "2 random looks": "2 random looks", "2 looks by attention": "2 looks by attention (B3)",
+             "2 looks by EIG": "2 looks by EIG", "EIG decides how many": "EIG decides how many", "every crop": "Every crop",
+             "whole photo at 2x": "Whole photo at 448 px (B1)", "whole photo at 448 px, small encoder": "Whole photo at 448 px (B1)",
+             "best pair (knows the grade)": "Best pair (knows the grade)"}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(paths.REPO / "docs" / "project_page"))
-    ap.add_argument("--final-dump", default="", help="pickle from run_eval --dump (final method) for the method figure")
-    ap.add_argument("--method-clip", default="test-22020")
+    ap.add_argument("--final-dump", default="", help="pickle from run_eval --dump (final DINOv2 method) for the method figure")
+    ap.add_argument("--method-clip", default="test-21635")
+    ap.add_argument("--latency", default=str(FINAL_ROOT / "latency_mac.json"))
     args = ap.parse_args()
     out = Path(args.out)
-    for sub in ("images", "css"):
+    for sub in ("images", "css", "pdf"):
         (out / "static" / sub).mkdir(parents=True, exist_ok=True)
-    (out / "static" / "pdf").mkdir(parents=True, exist_ok=True)
-    for name in ("midpoint_memo.pdf",):             # linked from the page
-        shutil.copy2(paths.REPO / "docs" / name, out / "static" / "pdf" / name)
+    shutil.copy2(paths.REPO / "docs" / "midpoint_memo.pdf", out / "static" / "pdf" / "midpoint_memo.pdf")     # linked from the page
+    for name in ("results", "failures", "memory"):                                                         # figures of the report
+        shutil.copy2(paths.REPO / "docs" / "figures" / f"{name}.png", out / "static" / "images" / f"{name}.png")
     frames = pd.read_csv(paths.processed("iwildcam") / "frames.csv")
-    data = numbers()
-    hits_all = look_hits(frames, [e for e, _ in ENCODERS])
-    hits = hits_all["dinov2"]
-    syn = synthetic()
+    data, lat = numbers(), json.load(open(args.latency))
+    hits, hist, syn = look_hits(frames), history(), synthetic()
+    first, second = ddr()
     fig_curves(data, out / "static" / "images" / "curves.png")
     fig_diagnosis(hits, out / "static" / "images" / "diagnosis.png")
     fig_synthetic(syn, out / "static" / "images" / "synthetic.png")
     if args.final_dump:
         fig_method(args.final_dump, frames, out / "static" / "images" / "method.png", args.method_clip)
-    gains = [data[e]["final"]["eyes"][1] - data[e]["final"]["glance"] for e, _ in ENCODERS]
-    on_animal = [hits_all[e]["eig_final"] for e, _ in ENCODERS]
+    E = [e for e, _ in ENCODERS]
+    final = [data[e]["eyesmix_b2"][0] for e in E]
+    times = [(lat[e]["glance_7"] * data[e]["T"] / 7, lat[LOOKER[e]]["one_look"]) for e in E]
+    ratio = [(g + 2 * l) / g for g, l in times]
+    on_animal = list(hits["final"].values())
+    rng = lambda xs, f=".1f": f"{min(xs):{f}}&ndash;{max(xs):{f}}"
     looks = {n: (e, r) for n, e, _, r, _ in syn["looks"]}
     lam = {round(x, 2): a9 for x, _, a9 in syn["lam"]}
     vids, num = out / "static" / "videos", [2]                                    # Video 1 is the teaser
     page = (PAGE_FILE.read_text().replace("__TABLE__", table_html(data))
-            .replace("__METRICS__", metrics_html(proposal_metrics(), hits_all))
-            .replace("__LADDER__", ladder_html(ladder()))
-            .replace("__DDR__", ddr_html(ddr()))
+            .replace("__COST__", cost_html(lat, data))
+            .replace("__HISTORY__", history_html(data, hist))
+            .replace("__METRICS__", metrics_html(metrics(), hits))
+            .replace("__ABLATION__", ablation_html(ablation()))
+            .replace("__DDR1__", ddr_html(first, DDR_NAMES))
+            .replace("__DDR2__", ddr_html(second, DDR_NAMES))
             .replace("__BASELINES__", grid_items(vids, "baselines.txt", num))
             .replace("__ENCODERS__", grid_items(vids, "encoders.txt", num))
             .replace("__GALLERY__", gallery_items(vids, num))
             .replace("__COMPARE__", compare_items(vids, num))
-            .replace("__STOP_LOOKS__", f"{data['dinov2']['final']['stop_looks']:.1f}")
+            .replace("__VISITS__", visit_items(vids, num))
+            .replace("__STOP_LOOKS__", f"{data['dinov2']['stop_looks'][1]:.1f}")
             .replace("__NB__", str(len(video_rows(vids, "baselines.txt"))))
             .replace("__NE__", str(len(video_rows(vids, "encoders.txt"))))
             .replace("__NG__", str(len(video_rows(vids, "gallery.txt"))))
             .replace("__NC__", str(len(video_rows(vids, "videos.txt"))))
-            .replace("__GAINS__", f"{min(gains):.1f}&ndash;{max(gains):.1f}")
-            .replace("__HITS__", f"{min(on_animal):.0f}&ndash;{max(on_animal):.0f}")
-            .replace("__HIT__", f"{hits['eig_final']:.0f}")
+            .replace("__NV__", str(len(video_rows(vids, "visits.txt"))))
+            .replace("__FINAL__", rng(final))
+            .replace("__VS_MID__", rng([hist[e][0] for e in E]))
+            .replace("__RATIO__", rng(ratio))
+            .replace("__HITS__", rng(on_animal, ".0f"))
+            .replace("__HIT_MID__", f"{hits['eig_mid']:.0f}")
             .replace("__CHANCE__", f"{hits['chance']:.0f}")
             .replace("__FIRST_HIT__", f"{hits['eig_first']:.0f}")
             .replace("__SYN_EYES2__", f"{looks[2][0]:.0f}")
@@ -610,6 +686,8 @@ def main():
             .replace("__SYN_ALL9_PASSES__", f"{syn['all9_passes']:.0f}")
             .replace("__SYN_LAM0__", f"{lam[0.0]:.0f}")
             .replace("__SYN_LAMBEST__", f"{max(lam.values()):.0f}"))
+    left = sorted(set(re.findall(r"__[A-Z0-9_]+__", page)))
+    assert not left, f"placeholders not filled: {left}"
     (out / "static" / "css" / "index.css").write_text(CSS)
     (out / "index.html").write_text(page)
     print(f"wrote {out / 'index.html'}")

@@ -1,12 +1,12 @@
-gallery_test-11271.mp4	Aepyceros melampus	10	0	1	Aepyceros melampus
-gallery_test-17159.mp4	Meleagris ocellata	5	0	1	Meleagris ocellata
-gallery_test-8438.mp4	Panthera onca	10	1	1	Panthera onca
-gallery_test-12605.mp4	Cephalophus nigrifrons	10	1	1	Cephalophus nigrifrons
-gallery_test-33728.mp4	Crocuta crocuta	3	1	1	Crocuta crocuta
-gallery_test-11352.mp4	Equus quagga	10	4	1	Equus quagga
-gallery_test-11199.mp4	Bos taurus	10	0	1	Bos taurus
-gallery_test-2420.mp4	Tinamus major	10	2	1	Tinamus major
-gallery_test-2375.mp4	Crax rubra	10	2	1	Crax rubra
-gallery_test-33968.mp4	Sus scrofa	3	3	1	Sus scrofa
-gallery_test-14748.mp4	Agouti paca	5	2	0	Leopardus pardalis
-gallery_test-32176.mp4	Funisciurus carruthersi	3	4	0	Protoxerus stangeri
+gallery_test-8026.mp4	Puma concolor	5	0	1	Puma concolor
+gallery_test-9464.mp4	Urocyon cinereoargenteus	10	0	1	Urocyon cinereoargenteus
+gallery_test-18276.mp4	Hystrix brachyura	3	1	1	Hystrix brachyura
+gallery_test-16828.mp4	Crax rubra	5	1	1	Crax rubra
+gallery_test-14333.mp4	Funisciurus carruthersi	10	2	1	Funisciurus carruthersi
+gallery_test-20549.mp4	Muntiacus muntjak	3	2	1	Muntiacus muntjak
+gallery_test-16354.mp4	Mazama pandora	1	3	1	Mazama pandora
+gallery_test-8363.mp4	Motorcycle	10	3	1	Motorcycle
+gallery_test-12204.mp4	Cricetomys gambianus	2	4	1	Cricetomys gambianus
+gallery_test-34841.mp4	Hyaena hyaena	9	4	1	Hyaena hyaena
+gallery_test-2420.mp4	Tinamus major	10	1	0	Crax rubra
+gallery_test-3799.mp4	Meleagris ocellata	10	4	0	Puma yagoroundi

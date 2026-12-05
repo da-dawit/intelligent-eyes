@@ -1,6 +1,6 @@
-baselines_test-8510.mp4	Didelphis sp	10	0,1,0,1	random,motion,attention,EIG
-baselines_test-22459.mp4	Madoqua guentheri	6	0,0,1,1	random,motion,attention,EIG
-baselines_test-16303.mp4	Mazama pandora	4	0,0,1,1	random,motion,attention,EIG
-baselines_test-9468.mp4	Nasua narica	5	0,0,0,1	random,motion,attention,EIG
-baselines_test-12674.mp4	Panthera leo	10	0,0,0,1	random,motion,attention,EIG
-baselines_test-5499.mp4	Leopardus pardalis	10	0,1,1,0	random,motion,attention,EIG
+baselines_test-31709.mp4	Canis mesomelas	6	0,1,1,1	random,motion,attention,EIG
+baselines_test-36248.mp4	Madoqua guentheri	9	0,1,0,1	random,motion,attention,EIG
+baselines_test-11352.mp4	Equus quagga	10	0,1,0,0	random,motion,attention,EIG
+baselines_test-19330.mp4	Pecari tajacu	1	1,0,1,1	random,motion,attention,EIG
+baselines_test-10575.mp4	Capra aegagrus	10	1,0,0,0	random,motion,attention,EIG
+baselines_test-8596.mp4	Agouti paca	10	0,1,0,1	random,motion,attention,EIG

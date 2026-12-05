@@ -1,4 +1,4 @@
-encoders_test-22676.mp4	Prionodon linsang	3	1,1,1,1	CLIP,SigLIP 2,DINOv2,DINOv3
-encoders_test-22026.mp4	Capricornis sumatraensis	6	1,1,1,1	CLIP,SigLIP 2,DINOv2,DINOv3
-encoders_test-14329.mp4	Oryx beisa	10	0,0,1,1	CLIP,SigLIP 2,DINOv2,DINOv3
-encoders_test-22724.mp4	Martes flavigula	3	1,1,1,1	CLIP,SigLIP 2,DINOv2,DINOv3
+encoders_test-19927.mp4	Macaca sp	3	1,1,1,1	CLIP,SigLIP 2,DINOv2,DINOv3
+encoders_test-8214.mp4	Panthera onca	5	1,1,1,1	CLIP,SigLIP 2,DINOv2,DINOv3
+encoders_test-12675.mp4	Panthera leo	10	0,1,0,1	CLIP,SigLIP 2,DINOv2,DINOv3
+encoders_test-14914.mp4	Meleagris ocellata	5	0,0,0,0	CLIP,SigLIP 2,DINOv2,DINOv3
