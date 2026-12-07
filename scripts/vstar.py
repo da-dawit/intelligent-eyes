@@ -3,6 +3,8 @@
     python scripts/vstar.py encode --family clip       the views and texts of every question, by both encoders of a family
     python scripts/vstar.py encode --family siglip2
     python scripts/vstar.py step1                      glance, the crop with the target, every crop: results/final/vstar/step1.md
+    python scripts/vstar.py step2                      the zero-shot eyes against the baselines: step2.md
+    python scripts/vstar.py diagnose                   why step 2 gives nothing, with parts replaced by the truth: diagnosis.md
 
 The photo is squashed to a square, as for the DDR looks. The glance is the whole photo at 224 px (the base encoder),
 a look is one of the 9 half-side windows at 224 px (the large encoder of the same family). The vote of a view for
@@ -58,6 +60,9 @@ class ZeroShot:
         self.name, self.device, self.clip = name, device, name.startswith("clip")
         self.model = AutoModel.from_pretrained(spec.hf_name, dtype=torch.float32).to(device).eval()
         self.tok = AutoTokenizer.from_pretrained(spec.hf_name)
+        ids = [self.tok(s)["input_ids"] for s in ("a photo of a dog.", "a photo of a red car.")]
+        if ids[0] == ids[1] or len(set(ids[0])) < 4:             # a checkpoint without its vocabulary maps every word to one id
+            raise SystemExit(f"the tokenizer of {spec.hf_name} has no vocabulary, download its tokenizer files")
         proc = AutoImageProcessor.from_pretrained(spec.hf_name)
         self.mean = torch.tensor(proc.image_mean, device=device).view(1, 3, 1, 1)
         self.std = torch.tensor(proc.image_std, device=device).view(1, 3, 1, 1)
@@ -265,68 +270,80 @@ def centred(v):
     return v - v.mean(-1, keepdims=True)
 
 
+def answer(family, dev, oracle=None):
+    """Fit the zero-shot eyes on each half and answer the other half with every method.
+
+    oracle (only for the diagnosis): "gate" lets a look in exactly when its window holds the target, "where" gives
+    P(target in window) from the boxes (0.95 or 0.05) instead of the preview, "both" does both. They use what a
+    method may not know.
+    """
+    import zlib
+    d = pickle.load(open(FEATS / f"{family}.pkl", "rb"))
+    meta, feats = d["meta"], d["feats"]
+    qs = meta["questions"]
+    first = halves([q["id"] for q in qs])
+    P = previews(family, feats, dev)
+    info = {}
+    for q in qs:
+        f, K = feats[q["id"]], len(q["options"])
+        info[q["id"]] = dict(
+            v=votes(f, meta), holds=holds_target(q, f["size"]),
+            s_prev=(P[q["id"]] @ f["target_small"].T).max(1),                       # preview vs "a photo of a <target>"
+            s_look=(f["looks"] @ f["target_large"].T).max(1),                        # the look itself, once taken
+            v_prev=log_softmax(meta["scale_small"] * P[q["id"]] @ f["opt_small"].T) + np.log(K),
+            attn=None if f["attn"] is None else np.array([f["attn"][m].sum() for m in window_tokens(f["attn"].shape[0])]))
+    res = {m: {} for m in ("glance", "random", "attention", "eig", "every", "target")}
+    looks, gates, fitted = {}, {}, []
+    for h in (True, False):
+        other = [info[q["id"]] for q, f in zip(qs, first) if f != h]
+        p_obj = logistic(np.concatenate([o["s_prev"] for o in other]), np.concatenate([o["holds"] for o in other]))
+        p_gate = logistic(np.concatenate([o["s_look"] for o in other]), np.concatenate([o["holds"] for o in other]))
+        pairs = [(centred(o["v"][0, 1:][o["holds"]]), centred(o["v_prev"][o["holds"]])) for o in other]   # real votes of looks
+        beta = float(sum((a * b).sum() for a, b in pairs) / sum((b * b).sum() for a, b in pairs))       # at a target, and previews
+        sigma2 = float(np.mean(np.concatenate([((a - beta * b) ** 2).sum(-1) / (a.shape[-1] - 1) for a, b in pairs])))
+
+        def make(o, label, lam):
+            pa = np.where(o["holds"], 0.95, 0.05) if oracle in ("where", "both") else p_obj(o["s_prev"])
+            gate = o["holds"] if oracle in ("gate", "both") else p_gate(o["s_look"]) >= 0.5
+            mu_a = beta * o["v_prev"]
+            mu = np.concatenate([np.zeros((1, mu_a.shape[-1])), pa[:, None] * mu_a])
+            scores_ = {} if o["attn"] is None else {"attention": o["attn"][None]}
+            clip = Clip(votes=o["v"], mu=mu[None], label=label, look_scores=scores_, p_animal=pa[None], mu_animal=mu_a[None], gate=gate[None])
+            K = o["v"].shape[-1]
+            return clip, Model(shrink(overlap_correlation(), lam), 0.0, np.full(K, -np.log(K)), sigma2)
+
+        other_q = [q for q, f in zip(qs, first) if f != h]
+        nll = {}
+        for lam in LAMBDAS:                                           # lambda by the NLL of every crop, gated, on the other half
+            nll[lam] = -np.mean([np.log(run(*make(info[q["id"]], q["label"], lam), "all").p[q["label"]] + 1e-12) for q in other_q])
+        lam = min(nll, key=nll.get)
+        fitted.append(f"beta {beta:.2f}, sigma2 {sigma2:.2f}, lambda {lam}")
+        for q, f in zip(qs, first):
+            if f != h:
+                continue
+            o, y = info[q["id"]], q["label"]
+            clip, model = make(o, y, lam)
+            res["glance"][q["id"]] = run(clip, model, "eig", budget=0).pred == y
+            e = run(clip, model, "eig_mix", budget=2)
+            res["eig"][q["id"]], looks[q["id"]], gates[q["id"]] = e.pred == y, [k for _, k in e.looks], clip.gate[0]
+            res["every"][q["id"]] = run(clip, model, "all").pred == y
+            res["random"][q["id"]] = np.mean([run(clip, model, "random", budget=2, rng=np.random.default_rng([0, r, zlib.crc32(q["id"].encode())])).pred == y
+                                              for r in range(10)])
+            if o["attn"] is not None:
+                res["attention"][q["id"]] = run(clip, model, "score:attention", budget=2).pred == y
+            res["target"][q["id"]] = o["v"][0, target_window(q, feats[q["id"]]["size"])].argmax() == y
+    return dict(qs=qs, info=info, res=res, looks=looks, gates=gates, fitted=fitted)
+
+
 def step2():
     """The zero-shot eyes against the baselines, every scalar fitted on the other half of the questions."""
-    import zlib
     dev = pick_device()
     lines = ["# V* Bench, step 2 of docs/vstar_protocol.md: the zero-shot eyes\n",
              "Accuracy (%) with 95% intervals over questions. Two looks unless said otherwise. Each half of the questions "
              "is answered with scalars fitted on the other half. The target crop knows where the answer is.\n"]
     for family in FAMILIES:
-        d = pickle.load(open(FEATS / f"{family}.pkl", "rb"))
-        meta, feats = d["meta"], d["feats"]
-        qs = meta["questions"]
-        first = halves([q["id"] for q in qs])
-        P = previews(family, feats, dev)
-        info = {}
-        for q in qs:
-            f, K = feats[q["id"]], len(q["options"])
-            info[q["id"]] = dict(
-                v=votes(f, meta), holds=holds_target(q, f["size"]),
-                s_prev=(P[q["id"]] @ f["target_small"].T).max(1),                       # preview vs "a photo of a <target>"
-                s_look=(f["looks"] @ f["target_large"].T).max(1),                        # the look itself, once taken
-                v_prev=log_softmax(meta["scale_small"] * P[q["id"]] @ f["opt_small"].T) + np.log(K),
-                attn=None if f["attn"] is None else np.array([f["attn"][m].sum() for m in window_tokens(f["attn"].shape[0])]))
-        res = {m: {} for m in ("glance", "random", "attention", "eig", "every", "target")}
-        fitted = []
-        for h in (True, False):
-            other = [info[q["id"]] for q, f in zip(qs, first) if f != h]
-            p_obj = logistic(np.concatenate([o["s_prev"] for o in other]), np.concatenate([o["holds"] for o in other]))
-            p_gate = logistic(np.concatenate([o["s_look"] for o in other]), np.concatenate([o["holds"] for o in other]))
-            a = np.concatenate([centred(o["v"][0, 1:][o["holds"]]) for o in other])        # real votes of looks at a target
-            b = np.concatenate([centred(o["v_prev"][o["holds"]]) for o in other])          # and their previews
-            beta = float((a * b).sum() / (b * b).sum())
-            sigma2 = float(((a - beta * b) ** 2).sum(-1).mean() / max(a.shape[-1] - 1, 1))
-
-            def make(o, label, lam):
-                pa = p_obj(o["s_prev"])
-                mu_a = beta * o["v_prev"]
-                mu = np.concatenate([np.zeros((1, mu_a.shape[-1])), pa[:, None] * mu_a])
-                scores_ = {} if o["attn"] is None else {"attention": o["attn"][None]}
-                clip = Clip(votes=o["v"], mu=mu[None], label=label, look_scores=scores_, p_animal=pa[None], mu_animal=mu_a[None],
-                            gate=(p_gate(o["s_look"]) >= 0.5)[None])
-                K = o["v"].shape[-1]
-                return clip, Model(shrink(overlap_correlation(), lam), 0.0, np.full(K, -np.log(K)), sigma2)
-
-            other_q = [q for q, f in zip(qs, first) if f != h]
-            nll = {}
-            for lam in LAMBDAS:                                       # lambda by the NLL of every crop, gated, on the other half
-                nll[lam] = -np.mean([np.log(run(*make(info[q["id"]], q["label"], lam), "all").p[q["label"]] + 1e-12) for q in other_q])
-            lam = min(nll, key=nll.get)
-            fitted.append(f"beta {beta:.2f}, sigma2 {sigma2:.2f}, lambda {lam}")
-            for q, f in zip(qs, first):
-                if f != h:
-                    continue
-                o, y = info[q["id"]], q["label"]
-                clip, model = make(o, y, lam)
-                res["glance"][q["id"]] = run(clip, model, "eig", budget=0).pred == y
-                res["eig"][q["id"]] = run(clip, model, "eig_mix", budget=2).pred == y
-                res["every"][q["id"]] = run(clip, model, "all").pred == y
-                res["random"][q["id"]] = np.mean([run(clip, model, "random", budget=2, rng=np.random.default_rng([0, r, zlib.crc32(q["id"].encode())])).pred == y
-                                                  for r in range(10)])
-                if o["attn"] is not None:
-                    res["attention"][q["id"]] = run(clip, model, "score:attention", budget=2).pred == y
-                res["target"][q["id"]] = o["v"][0, target_window(q, feats[q["id"]]["size"])].argmax() == y
+        A = answer(family, dev)
+        qs, res, fitted = A["qs"], A["res"], A["fitted"]
         fmt = lambda z: f"{z[0]:.1f} [{z[1]:.1f}, {z[2]:.1f}]"
         names = [("glance", "glance only"), ("random", "2 random looks"), ("attention", "2 looks by attention"), ("eig", "2 looks by EIG"),
                  ("every", "every crop"), ("target", "the target crop (knows where)")]
@@ -358,12 +375,60 @@ def step2():
     (OUT / "step2.md").write_text(text + "\n")
 
 
+def auc(score, y):
+    from sklearn.metrics import roc_auc_score
+    return float(roc_auc_score(np.asarray(y).astype(int), score))
+
+
+def diagnose():
+    """Why the zero-shot eyes of step 2 do not help. Step 2 is not changed. Its parts are measured, and three runs
+    replace a part by the truth from the boxes of the questions being answered, so they are diagnoses, not methods."""
+    dev = pick_device()
+    lines = ["# V* Bench, diagnosis of step 2\n",
+             "Direct-attribute questions (115). Step 2 is not changed. A window holds the target when it contains the centre "
+             "of a target box. The oracle runs give one part of the eyes the truth from the boxes of the questions being "
+             "answered, so they only show which part fails. Every other scalar is still fitted on the other half.\n"]
+    fmt = lambda z: f"{z[0]:.1f} [{z[1]:.1f}, {z[2]:.1f}]"
+    for family in FAMILIES:
+        runs = {o: answer(family, dev, oracle=o) for o in (None, "gate", "where", "both")}
+        A = runs[None]
+        qs = [q for q in A["qs"] if q["task"] == "direct_attributes"]
+        info = A["info"]
+        cat = lambda key: np.concatenate([info[q["id"]][key] for q in qs])
+        holds, gate = cat("holds"), np.concatenate([A["gates"][q["id"]] for q in qs])
+        on = lambda ks, q: np.mean(info[q["id"]]["holds"][np.asarray(ks) - 1])
+        eig_on = np.mean([on(A["looks"][q["id"]], q) for q in qs])
+        prev_on = np.mean([on(np.argsort(-info[q["id"]]["s_prev"])[:2] + 1, q) for q in qs])
+        lines += [f"## {NAMES[family]}\n", "| finding the target | |", "|---|---|",
+                  f"| windows that hold the target (what 2 random looks hit) | {100 * holds.mean():.1f}% |",
+                  f"| AUC of the preview score for holding the target (before a look) | {auc(cat('s_prev'), holds):.2f} |",
+                  f"| AUC of the look's own score (after the look, used by the gate) | {auc(cat('s_look'), holds):.2f} |",
+                  f"| the 2 windows with the highest preview score: share that hold the target | {100 * prev_on:.1f}% |",
+                  f"| 2 looks by EIG: share that hold the target | {100 * eig_on:.1f}% |"]
+        if info[qs[0]["id"]]["attn"] is not None:
+            att_on = np.mean([on(np.argsort(-info[q["id"]]["attn"])[:2] + 1, q) for q in qs])
+            lines.append(f"| 2 looks by attention: share that hold the target | {100 * att_on:.1f}% |")
+        lines += [f"| gate: share of target windows let in | {100 * gate[holds].mean():.1f}% |",
+                  f"| gate: share of other windows let in | {100 * gate[~holds].mean():.1f}% |", ""]
+        cols = [(None, "as in step 2"), ("gate", "true gate"), ("where", "true where"), ("both", "true gate and where")]
+        lines += ["| accuracy (%) | " + " | ".join(c for _, c in cols) + " |", "|---|" + "---|" * len(cols)]
+        for m, name in (("glance", "glance only"), ("random", "2 random looks"), ("eig", "2 looks by EIG"), ("every", "every crop")):
+            lines.append(f"| {name} | " + " | ".join(fmt(interval([runs[o]["res"][m][q["id"]] for q in qs])) for o, _ in cols) + " |")
+        z = interval(np.subtract([runs["both"]["res"]["eig"][q["id"]] for q in qs], [runs["both"]["res"]["random"][q["id"]] for q in qs], dtype=float))
+        lines += [f"| the target crop alone | {fmt(interval([A['res']['target'][q['id']] for q in qs]))} | | | |", "",
+                  f"With the true gate and where, EIG - random = {z[0]:+.1f} [{z[1]:+.1f}, {z[2]:+.1f}] points.\n"]
+    text = "\n".join(lines)
+    print(text)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "diagnosis.md").write_text(text + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["encode", "step1", "step2"])
+    ap.add_argument("what", choices=["encode", "step1", "step2", "diagnose"])
     ap.add_argument("--family", choices=list(FAMILIES))
     args = ap.parse_args()
-    {"encode": lambda: encode(args.family), "step1": step1, "step2": step2}[args.what]()
+    {"encode": lambda: encode(args.family), "step1": step1, "step2": step2, "diagnose": diagnose}[args.what]()
 
 
 if __name__ == "__main__":

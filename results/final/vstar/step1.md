@@ -4,12 +4,12 @@ Accuracy (%) with 95% intervals over questions. The target crop knows where the 
 
 ## CLIP (B/16 glances, L/14 looks)
 
-Shrinkage of the overlap table, chosen on the other half: 0.5 and 0.5.
+Shrinkage of the overlap table, chosen on the other half: 0.4 and 0.4.
 
 | | questions | glance only | target crop | every crop | target crop - glance | every crop - glance |
 |---|---|---|---|---|---|---|
-| direct attributes | 115 | 23.5 [15.7, 31.3] | 39.1 [30.4, 47.8] | 33.9 [25.2, 42.6] | +15.7 [+2.6, +27.8] | +10.4 [-2.6, +22.6] |
-| relative position | 76 | 43.4 [32.9, 53.9] | 47.4 [36.8, 57.9] | 57.9 [47.4, 69.7] | +3.9 [-10.5, +18.4] | +14.5 [+0.0, +28.9] |
+| direct attributes | 115 | 27.8 [20.0, 35.7] | 39.1 [30.4, 47.8] | 33.0 [24.3, 40.9] | +11.3 [+1.7, +20.9] | +5.2 [-4.3, +14.8] |
+| relative position | 76 | 43.4 [32.9, 55.3] | 47.4 [36.8, 57.9] | 55.3 [44.7, 67.1] | +3.9 [-7.9, +15.8] | +11.8 [-1.3, +25.0] |
 
 ## SigLIP 2 (B/16 glances, So400m looks)
 
@@ -27,4 +27,4 @@ Shrinkage of the overlap table, chosen on the other half: 0.4 and 0.4.
 | direct attributes | 2250 | 7.3 [4.3, 11.7] | 14.6 [8.6, 23.4] |
 | relative position | 2250 | 7.8 [4.8, 13.8] | 15.5 [9.6, 27.6] |
 
-Rule of the protocol: the target crop beats the glance by at least 3 points on the direct attributes for 2 of 2 families (clip +15.7, siglip2 +11.3). Step 2 is run.
+Rule of the protocol: the target crop beats the glance by at least 3 points on the direct attributes for 2 of 2 families (clip +11.3, siglip2 +11.3). Step 2 is run.

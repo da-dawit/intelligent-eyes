@@ -28,15 +28,16 @@ Two looks chosen by EIG add 6 to 21 points to the glance and do as well as encod
 takes 10 to 15 times as long. On my laptop (M5 Pro) the glance at a clip takes 18 to 24 ms and
 the glance with two looks 49 to 63 ms. Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
-glance, in two attempts. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md)
-and [results/final/ddr2/test.md](results/final/ddr2/test.md).
+glance, in two attempts. On V* Bench, zero-shot, the eyes add nothing because without training they
+cannot tell which crop holds the target. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
+[results/final/ddr2/test.md](results/final/ddr2/test.md) and [results/final/vstar](results/final/vstar).
 
 ## Quick-run (no data, no GPU)
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                     # 57 tests: the derivations against the code, the controller on synthetic clips
+.venv/bin/python -m pytest                     # 60 tests: the derivations against the code, the controller on synthetic clips
 .venv/bin/python scripts/quick_run.py          # the main table and figure of the report from the saved test runs
 .venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
 ```
@@ -110,6 +111,17 @@ for e in dinov2l dinov3l clipl siglip2so; do python scripts/cache_zoom.py $B --e
 export EYES_RESULTS=results/final
 bash scripts/ddr2.sh dev && python scripts/summarize_ddr2.py dev      # the choice, on the validation photos
 bash scripts/ddr2.sh test && python scripts/summarize_ddr2.py test    # once, on the test photos
+```
+
+V* Bench ([docs/vstar_protocol.md](docs/vstar_protocol.md)) ran on my laptop:
+
+```bash
+python -c "from huggingface_hub import snapshot_download; snapshot_download('craigwu/vstar_bench', \
+    repo_type='dataset', revision='d9ae62c903da0c98336e85c5ee89cd863b04b4da', \
+    allow_patterns=['direct_attributes/*', 'relative_position/*'], local_dir='$EYES_DATA/raw/vstar')"
+export EYES_RESULTS=results/final
+for f in clip siglip2; do python scripts/vstar.py encode --family $f; done
+python scripts/vstar.py step1 && python scripts/vstar.py step2 && python scripts/vstar.py diagnose
 ```
 
 DINOv3 is gated on Hugging Face, so accept its licence and run `hf auth login` first. I did the midpoint
