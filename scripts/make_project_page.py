@@ -4,7 +4,7 @@
 
 Layout and styles follow the Nerfies project page (CC BY-SA 4.0, credited in the footer). All files are local, so the
 page also works offline. The numbers come from the test runs in results/final/ (final method and ablations, written by
-scripts/final_test.sh, plus the two DDR attempts) and from the midpoint runs in results/iwildcam/ (the method as
+scripts/final_test.sh, plus the two DDR attempts and V* Bench) and from the midpoint runs in results/iwildcam/ (the method as
 proposed is <encoder>, the midpoint method <encoder>-boxes-preview-gated-tau). The figures of the final report
 (docs/figures/, scripts/make_figures.py) are copied next to the page. MegaDetector boxes are used only to measure where
 looks land, never by the method. docs/project_page/ is a complete site (GitHub Pages serves docs/ from main).
@@ -187,6 +187,18 @@ def md_table(text, first_header):
             break
         rows.append([c.strip() for c in line.strip().strip("|").split("|")])
     return rows
+
+
+
+def vstar():
+    """V* Bench, direct attributes, for each family: the accuracy table and the target-finding rows of diagnosis.md."""
+    text = (FINAL_ROOT / "vstar" / "diagnosis.md").read_text()
+    out = {}
+    for part in text.split("\n## ")[1:]:
+        acc = {r[0]: [c.split(" [")[0] for c in r[1:]] for r in md_table(part, "accuracy (%)")}
+        find = {r[0]: r[1] for r in md_table(part, "finding the target")}
+        out[part.split(" (")[0]] = acc, find
+    return out
 
 
 def synthetic():
@@ -455,6 +467,21 @@ def ddr_html(rows, names):
     return f'<table class="table results-table ddr-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
 
 
+
+def vstar_html(v):
+    """Table 8: V* Bench, direct attributes. The starred rows take the truth from the boxes."""
+    rows = [("Glance only", "glance only", 0), ("2 random looks", "2 random looks", 0), ("<b>2 looks by EIG</b>", "2 looks by EIG", 0),
+            ("Every crop", "every crop", 0), ("2 looks by EIG, true gate and place*", "2 looks by EIG", 3),
+            ("Every crop, true gate*", "every crop", 1), ("The crop with the target alone*", "the target crop alone", 0)]
+    names = list(v)
+    head = "<tr><th></th>" + "".join(f"<th>{n}</th>" for n in names) + "</tr>"
+    body = [f"<tr><td>{lab}</td>" + "".join(f"<td>{v[n][0][key][col]}</td>" for n in names) + "</tr>" for lab, key, col in rows]
+    hit, chance = "2 looks by EIG: share that hold the target", "windows that hold the target (what 2 random looks hit)"
+    body.append("<tr><td>Looks by EIG that hold the target (%)</td>"
+                + "".join(f"<td>{v[n][1][hit].rstrip('%')}<span>chance {v[n][1][chance].rstrip('%')}</span></td>" for n in names) + "</tr>")
+    return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
+
+
 def video_rows(video_dir, name):
     """Rows of a tab-separated list written by make_videos.py. The page shows the videos in this order."""
     path = video_dir / name
@@ -661,6 +688,7 @@ def main():
             .replace("__ABLATION__", ablation_html(ablation()))
             .replace("__DDR1__", ddr_html(first, DDR_NAMES))
             .replace("__DDR2__", ddr_html(second, DDR_NAMES))
+            .replace("__VSTAR__", vstar_html(vstar()))
             .replace("__BASELINES__", grid_items(vids, "baselines.txt", num))
             .replace("__ENCODERS__", grid_items(vids, "encoders.txt", num))
             .replace("__GALLERY__", gallery_items(vids, num))

@@ -80,7 +80,8 @@
           clip to clip while the same animal is probably still in front of the camera. On the WILDS iWildCam test
           cameras, two looks then reach __FINAL__% for four frozen encoders. That is __VS_MID__ points above the
           midpoint method, at __RATIO__ times the encoder time of the glance. On DDR retina photos the looks do not
-          help, also not when they are cut from the original photos, and I explain why I think that is.</p>
+          help, also not when they are cut from the original photos, and I explain why I think that is. On V* Bench,
+          zero-shot, they do not help either, because without training nothing tells them where a small object is.</p>
         </div>
       </div>
     </div>
@@ -240,6 +241,7 @@
       <a class="tag is-medium is-light" href="#memory">Visit memory</a>
       <a class="tag is-medium is-light" href="#synthetic">Synthetic clips</a>
       <a class="tag is-medium is-light" href="#ddr">DDR retina photos</a>
+      <a class="tag is-medium is-light" href="#vstar">V* Bench</a>
     </div>
 
     <h3 class="title is-4" id="iwildcam">iWildCam test cameras</h3>
@@ -386,6 +388,27 @@
     <p class="caption"><b>Table 7.</b> Second DDR attempt on the test photos, looks cut from the original photos and
     encoded at 448&nbsp;px by the large encoder, mean of 3 seeds.</p>
     <div class="table-container">__DDR2__</div>
+
+    <h3 class="title is-4" id="vstar">V* Bench: small objects, zero-shot (a null result)</h3>
+    <div class="content has-text-justified">
+      <p>V* Bench (Wu and Xie, 2024) asks about small objects in large photos. It was the stretch goal of my proposal.
+      There is nothing to train on, so I tried the eyes zero-shot with the two families that have a text tower, CLIP
+      and SigLIP&nbsp;2, and wrote the setup down before the first result
+      (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/vstar_protocol.md">protocol</a>). The
+      targets are tiny, a median of 7&nbsp;px in the glance, and the crop that holds the target answers 11 points more
+      of the 115 direct-attribute questions than the glance. So a 2&times; look can help here.</p>
+      <p>The zero-shot eyes answer exactly as many questions as the glance (Table 8). To find out why, I left the
+      method as it was and measured its parts. Without training, neither the preview nor the look itself can tell
+      which crop holds the target (AUC 0.51 to 0.61). So the looks of EIG land on the target about as often as random
+      looks, and the gate lets almost none of them in. When the gate and the place of the target are taken from the
+      boxes, the same controller gets 33.0 and 33.9% with two looks, as much as every crop. The Bayes part and the EIG
+      work once they know where the object is. On iWildCam that guess comes from the empty class trained on detector
+      boxes, and V* has nothing to train it on.</p>
+    </div>
+    <p class="caption"><b>Table 8.</b> V* Bench, the 115 direct-attribute questions, accuracy (%). Glances by the
+    base encoder, looks by the large one, every scalar fitted on the other half of the questions. The starred rows
+    take the truth from the boxes of the questions being answered, so they only show which part fails.</p>
+    <div class="table-container">__VSTAR__</div>
   </div>
 </section>
 
@@ -414,9 +437,11 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 64 tests, no data needed
-PYTHONPATH=. python scripts/synthetic_study.py      # the method on synthetic clips, no data needed
-# full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh (README.md)</code></pre>
+.venv/bin/python -m pytest                          # 60 tests, no data needed
+.venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
+.venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
+# full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,
+# V* Bench: scripts/vstar.py (all steps in README.md)</code></pre>
   </div>
 </section>
 
