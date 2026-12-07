@@ -26,9 +26,11 @@ Every method except the glance takes two looks.
 
 Two looks chosen by EIG add 6 to 21 points to the glance and do as well as encoding every crop, which
 takes 10 to 15 times as long. On my laptop (M5 Pro) the glance at a clip takes 18 to 24 ms and
-the glance with two looks 49 to 63 ms. Five of the six success thresholds of my proposal are met. The
+the glance with two looks 49 to 63 ms. Running the large model on every frame instead is slower and 4 points
+less accurate (DINOv2 and DINOv3, added after the test run). Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
-glance, in two attempts. On V* Bench, zero-shot, the eyes add nothing because without training they
+glance, in two attempts. On the validation photos one head that reads the crops together does beat the
+glance, so there it is the separate votes that lose the grade. On V* Bench, zero-shot, the eyes add nothing because without training they
 cannot tell which crop holds the target. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
 [results/final/ddr2/test.md](results/final/ddr2/test.md) and [results/final/vstar](results/final/vstar).
 
@@ -90,6 +92,10 @@ python scripts/benchmark_latency.py results/final/latency_mac.json     # with no
 python scripts/summarize_final.py --midpoint results --latency results/final/latency_mac.json
 python scripts/make_figures.py --midpoint results --latency results/final/latency_mac.json
 python scripts/failure_analysis.py
+# added after the test run: the large encoder on every frame (results/final/iwildcam/large_glance.md)
+for e in dinov2l dinov3l; do python scripts/run_eval.py --dataset iwildcam --encoder $e --look-encoder $e \
+    --crop-labels boxes --predictor preview --vote-shape none --calibrate --fusion gated --crop-effect none --balance 1 --memory; done
+python scripts/large_glance.py
 ```
 
 The midpoint runs in `results/iwildcam` that the final table compares with came from commit 1be1906.
@@ -111,6 +117,7 @@ for e in dinov2l dinov3l clipl siglip2so; do python scripts/cache_zoom.py $B --e
 export EYES_RESULTS=results/final
 bash scripts/ddr2.sh dev && python scripts/summarize_ddr2.py dev      # the choice, on the validation photos
 bash scripts/ddr2.sh test && python scripts/summarize_ddr2.py test    # once, on the test photos
+python scripts/ddr_joint.py        # afterwards, validation photos only: one head on the glance and the crops together
 ```
 
 V* Bench ([docs/vstar_protocol.md](docs/vstar_protocol.md)) ran on my laptop:

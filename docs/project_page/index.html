@@ -411,12 +411,18 @@
     <h3 class="title is-4" id="cost">Cost</h3>
     <p class="caption"><b>Table 3.</b> Encoder time per clip on my laptop (Apple M5 Pro, nothing else running,
     median of 40 runs), for the mean clip of 7 frames, next to the accuracy with memory. The looks and every crop
-    are encoded by the larger encoder. The time to choose the looks is not included.</p>
-    <div class="table-container"><table class="table results-table"><thead><tr><th>Encoder</th><th>Glance<br><span>ms</span></th><th>Glance + 2 looks<br><span>ms</span></th><th>Every crop<br><span>ms</span></th><th>Glance<br><span>accuracy</span></th><th>Final method<br><span>accuracy</span></th><th>Every crop<br><span>accuracy</span></th></tr></thead><tbody><tr><td>DINOv2</td><td>23</td><td>56</td><td>597</td><td>85.1</td><td><b>92.7</b></td><td>91.8</td></tr><tr><td>DINOv3</td><td>24</td><td>56</td><td>596</td><td>78.0</td><td><b>92.0</b></td><td>92.0</td></tr><tr><td>CLIP</td><td>18</td><td>49</td><td>580</td><td>59.5</td><td><b>86.0</b></td><td>81.7</td></tr><tr><td>SigLIP 2</td><td>21</td><td>63</td><td>907</td><td>64.2</td><td><b>89.0</b></td><td>85.5</td></tr></tbody></table></div>
+    are encoded by the larger encoder. The time to choose the looks is not included. The last two columns were added
+    after the test run: the larger encoder on every whole frame, with the same heads and memory. I did not have the
+    large CLIP and SigLIP&nbsp;2 features of every frame on my laptop, so those two are not run.</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th>Encoder</th><th>Glance<br><span>ms</span></th><th>Glance + 2 looks<br><span>ms</span></th><th>Every crop<br><span>ms</span></th><th>Glance<br><span>accuracy</span></th><th>Final method<br><span>accuracy</span></th><th>Every crop<br><span>accuracy</span></th><th>Large encoder, every frame<br><span>ms</span></th><th>Large encoder, every frame<br><span>accuracy</span></th></tr></thead><tbody><tr><td>DINOv2</td><td>23</td><td>56</td><td>597</td><td>85.1</td><td><b>92.7</b></td><td>91.8</td><td>68</td><td>89.0</td></tr><tr><td>DINOv3</td><td>24</td><td>56</td><td>596</td><td>78.0</td><td><b>92.0</b></td><td>92.0</td><td>66</td><td>87.9</td></tr><tr><td>CLIP</td><td>18</td><td>49</td><td>580</td><td>59.5</td><td><b>86.0</b></td><td>81.7</td><td>&ndash;</td><td>&ndash;</td></tr><tr><td>SigLIP 2</td><td>21</td><td>63</td><td>907</td><td>64.2</td><td><b>89.0</b></td><td>85.5</td><td>&ndash;</td><td>&ndash;</td></tr></tbody></table></div>
     <div class="content has-text-justified">
       <p>The glance takes 18 to 24&nbsp;ms per clip and two looks add 31 to 42&nbsp;ms, so the final method costs
       2.3&ndash;3.0 times the glance. Encoding every crop of every frame takes 580 to 907&nbsp;ms, more than ten times as
       long as two looks, and it is never more accurate.</p>
+      <p>Is the gain only the larger encoder? Running the larger encoder on every whole frame takes longer than the
+      final method (66 to 68&nbsp;ms against 56&nbsp;ms) and is 3.7 and 4.1 points less accurate for DINOv2 and DINOv3,
+      with both intervals over test cameras above zero. Two looks at the right crops beat the big model on every
+      frame.</p>
     </div>
 
     <h3 class="title is-4" id="metrics">Success metrics fixed in the proposal</h3>
@@ -501,9 +507,14 @@
       too, 0.9 to 2.8 points against the glance and 0.5 to 0.9 points against random looks (Table 7).</p>
       <p>My explanation is that a species is in one place, so one good crop shows it. A grade is about the whole
       retina, how many lesions there are and where. A crop with its own vote cannot say that. The whole photo at
-      448&nbsp;px in one pass helps the two DINO models by about 3.5 points, which fits this, but I have not tested
-      it on its own. Quadratic &kappa; goes up with any looks, because the looks make wrong grades closer to the true
-      one, but random looks raise it about as much.</p>
+      448&nbsp;px in one pass helps the two DINO models by about 3.5 points, which fits this. Quadratic &kappa; goes up
+      with any looks, because the looks make wrong grades closer to the true one, but random looks raise it about as
+      much.</p>
+      <p>Afterwards I tested this explanation on the validation photos, never on the test photos. One linear head that
+      reads the glance and the mean of the nine crops beats the glance head by 1.3 to 3.8 points for all four
+      encoders, while the same crops fused as separate votes lose 2 to 7 points. So the crops do hold information
+      about the grade, and it is the separate votes of eq. (1) that lose it. Where the label is about the whole
+      image, the looks need a learned fusion. That is the next step, and it is not a test result.</p>
     </div>
     <p class="caption"><b>Table 6.</b> First DDR test run, method as proposed with trained heads, mean of 3 seeds.
     Each cell gives the accuracy (%) with the quadratic &kappa; under it. The best pair knows the grade, so it only

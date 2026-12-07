@@ -382,11 +382,22 @@ def table_html(data):
     return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
 
 
-def cost_html(lat, data):
-    """Table 2: encoder time per clip on my laptop, for the mean clip length, next to the accuracy with memory."""
+def large_runs():
+    """With memory, the large encoder on every frame (added after the test run, scripts/large_glance.py), where it was run."""
+    out = {}
+    for enc, _ in ENCODERS:
+        name = LOOKER[enc] + "-boxes-preview-gated-mem-bal1-cal"
+        if any((FINAL_ROOT / "iwildcam" / name).glob("seed*/clips.csv.gz")):
+            out[enc] = acc(load(name, FINAL_ROOT), "glance_mem")
+    return out
+
+
+def cost_html(lat, data, large):
+    """Table 3: encoder time per clip on my laptop, for the mean clip length, next to the accuracy with memory."""
     head = ("<tr><th>Encoder</th><th>Glance<br><span>ms</span></th><th>Glance + 2 looks<br><span>ms</span></th>"
             "<th>Every crop<br><span>ms</span></th><th>Glance<br><span>accuracy</span></th><th>Final method<br><span>accuracy</span></th>"
-            "<th>Every crop<br><span>accuracy</span></th></tr>")
+            "<th>Every crop<br><span>accuracy</span></th><th>Large encoder, every frame<br><span>ms</span></th>"
+            "<th>Large encoder, every frame<br><span>accuracy</span></th></tr>")
     rows = []
     for enc, name in ENCODERS:
         g, l, T = lat[enc], lat[LOOKER[enc]], data[enc]["T"]
@@ -394,7 +405,9 @@ def cost_html(lat, data):
         two, every = glance + 2 * l["one_look"], glance + 9 * T * l["all_crops_63"] / 63
         d = data[enc]
         rows.append(f"<tr><td>{name}</td><td>{glance:.0f}</td><td>{two:.0f}</td><td>{every:.0f}</td>"
-                    f"<td>{fmt(d['glance'][0])}</td><td><b>{fmt(d['eyesmix_b2'][0])}</b></td><td>{fmt(d['all9'][0])}</td></tr>")
+                    f"<td>{fmt(d['glance'][0])}</td><td><b>{fmt(d['eyesmix_b2'][0])}</b></td><td>{fmt(d['all9'][0])}</td>"
+                    + (f"<td>{l['glance_7'] * T / 7:.0f}</td><td>{fmt(large[enc])}</td>" if enc in large else "<td>&ndash;</td><td>&ndash;</td>")
+                    + "</tr>")
     return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(rows)}</tbody></table>'
 
 
@@ -682,7 +695,7 @@ def main():
     lam = {round(x, 2): a9 for x, _, a9 in syn["lam"]}
     vids, num = out / "static" / "videos", [2]                                    # Video 1 is the teaser
     page = (PAGE_FILE.read_text().replace("__TABLE__", table_html(data))
-            .replace("__COST__", cost_html(lat, data))
+            .replace("__COST__", cost_html(lat, data, large_runs()))
             .replace("__HISTORY__", history_html(data, hist))
             .replace("__METRICS__", metrics_html(metrics(), hits))
             .replace("__ABLATION__", ablation_html(ablation()))
