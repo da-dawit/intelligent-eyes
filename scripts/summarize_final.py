@@ -25,8 +25,10 @@ THRESH = dict(gain=2.0, beats_random=1.0, recovered=2 / 3, near=3 / 4, spearman=
 
 
 def runs_of(tag, dev, root=None):
+    """Per-clip outputs of one run, by seed. The repo holds only the slim copies (scripts/slim_results.py), run_eval.py writes the full ones."""
     d = (root or paths.RESULTS) / "iwildcam" / (tag + ("-dev" if dev else ""))
-    return {int(re.search(r"seed(\d+)", str(f)).group(1)): pd.read_csv(f) for f in sorted(d.glob("seed*/clips.csv.gz"))}
+    files = sorted(d.glob("seed*/clips.csv.gz")) or sorted(d.glob("seed*/clips_slim.csv.gz"))
+    return {int(re.search(r"seed(\d+)", str(f)).group(1)): pd.read_csv(f) for f in files}
 
 
 def table(runs, method):
@@ -103,6 +105,7 @@ def main():
     ap.add_argument("--midpoint", default="", help="results folder of the midpoint runs, adds the table from the proposal to the final method")
     ap.add_argument("--dev", action="store_true")
     ap.add_argument("--latency", default="")
+    ap.add_argument("--out", default="", help="where the table goes (default results/iwildcam/final.md, nothing for --dev)")
     args = ap.parse_args()
     lat = json.load(open(args.latency)) if args.latency else None
     out = [f"# Final results on the {'dev' if args.dev else 'test'} cameras\n"]
@@ -177,8 +180,8 @@ def main():
         out += history(Path(args.midpoint))
     text = "\n".join(out)
     print(text)
-    if not args.dev:
-        (paths.RESULTS / "iwildcam" / "final.md").write_text(text)
+    if args.out or not args.dev:
+        Path(args.out or paths.RESULTS / "iwildcam" / "final.md").write_text(text)
 
 
 if __name__ == "__main__":

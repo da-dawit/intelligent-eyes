@@ -1,0 +1,48 @@
+"""Small copies of the per-clip outputs, so that the quick-run works from the repo alone.
+
+    python scripts/slim_results.py
+
+The full outputs (results/**/clips.csv.gz, 226 MB for the final runs) stay out of git. For every final iWildCam
+run and the midpoint runs the main table compares with, this writes clips_slim.csv.gz next to them. It keeps the
+methods of the main table and figure and the columns they use. The random looks are averaged over their draws for
+each clip, which leaves every accuracy of the table as it is (each clip has the same number of draws).
+"""
+
+import pandas as pd
+
+from eyes import paths
+
+RES = paths.REPO / "results"
+FINAL = RES / "final" / "iwildcam"
+MIDPOINT = [RES / "iwildcam" / (g + flags) for g in ("dinov2", "dinov3", "clip", "siglip2") for flags in ("", "-boxes-preview-gated-tau")]
+FINAL_TAG = "-boxes-preview-gated-mem-bal1-cal"                   # the final method, the other final runs are ablations
+MAIN = ["glance", "random_b2", "motion_b2", "attention_b2", "eyesmix_b2", "eyesmix_stop", "all9", "eyes_b2"]
+OTHER = ["glance", "eyesmix_b2", "eyes_b2", "all9"]                 # what an ablation or a midpoint run is compared on
+COLS = ["method", "clip_id", "camera", "T", "label", "pred", "correct", "conf", "passes"]
+
+
+def slim(df: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
+    df = df[df.method.isin(methods + [m + "_mem" for m in methods])][COLS].copy()
+    df["correct"] = df.correct.astype(float)
+    df.loc[~df.method.str.startswith("eyesmix_b2"), "conf"] = float("nan")   # only the ECE of the final method uses it
+    first = {c: "first" for c in COLS if c not in ("method", "clip_id", "correct", "passes", "conf")}
+    out = df.groupby(["method", "clip_id"], sort=False).agg(correct=("correct", "mean"), passes=("passes", "mean"), conf=("conf", "mean"),
+                                                            **{c: (c, f) for c, f in first.items()}).reset_index()
+    return out[COLS]
+
+
+def main():
+    runs = sorted(d for d in FINAL.iterdir() if d.is_dir()) + MIDPOINT
+    total = 0
+    for run in runs:
+        for f in sorted(run.glob("seed*/clips.csv.gz")):
+            dst = f.with_name("clips_slim.csv.gz")
+            main_run = run.parent == FINAL and run.name.endswith(FINAL_TAG) and "_" in run.name.split("-")[0]
+            slim(pd.read_csv(f), MAIN if main_run else OTHER).to_csv(dst, index=False, compression={"method": "gzip", "mtime": 0})
+            total += dst.stat().st_size
+            print(dst.relative_to(paths.REPO), f"{dst.stat().st_size / 1e6:.2f} MB")
+    print(f"total {total / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    main()

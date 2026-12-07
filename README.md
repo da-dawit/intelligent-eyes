@@ -2,47 +2,60 @@
 
 Teaching frozen ViT models where to look in video.
 
-[![The eyes taking a 2x look at a camera-trap clip](docs/project_page/static/videos/teaser.jpg)](https://da-dawit.github.io/intelligent-eyes/)
+[![The eyes taking a 2x look at a camera-trap clip](docs/project_page/static/videos/teaser.jpg)](https://da-dawit.github.io/intelligent-eyes/project_page/)
 
 Models like CLIP and DINOv2 shrink every frame to 224 px, so a small animal far away in a camera trap
 can get lost. My idea is to glance at every frame once, then zoom (2x) only into the few crops that
-are expected to tell the model the most, using Bayes' rule and expected information gain. Nothing is
-fine-tuned. The encoders stay frozen, and I only train linear heads and a small ridge regression.
+are expected to tell the model the most, using Bayes' rule and expected information gain (EIG). The
+glance uses a base model and the looks use the larger model of the same family. Nothing is fine-tuned.
+The encoders stay frozen, and I only train linear heads and a small ridge regression.
 
-**Videos and all results are on the [project page](https://da-dawit.github.io/intelligent-eyes/)!**
+**Videos and all results are on the [project page](https://da-dawit.github.io/intelligent-eyes/project_page/)!**
 
 ## Results
 
 iWildCam test set (3,930 clips from 48 cameras never seen in training), clip accuracy (%), mean of 3 seeds.
+Every method except the glance takes two looks.
 
-| encoder | glance only | + 2 looks | every crop of every frame (10x the cost) |
-|---|---|---|---|
-| CLIP | 67.1 | **76.4** | 75.1 |
-| DINOv2 | 81.6 | **86.1** | 86.0 |
-| DINOv3 | 78.2 | **84.1** | 84.2 |
-| SigLIP 2 | 69.3 | **78.9** | 77.6 |
+| glance / looks | glance only | random | attention | EIG | every crop | EIG + visit memory |
+|---|---|---|---|---|---|---|
+| DINOv2-B / DINOv2-L | 81.7 | 83.5 | 85.9 | **87.9** | 87.1 | **92.7** |
+| DINOv3-B / DINOv3-L | 77.9 | 81.4 | 87.0 | **87.0** | 87.1 | **92.0** |
+| CLIP-B/16 / CLIP-L/14 | 60.2 | 70.9 | 72.0 | **81.1** | 78.5 | **86.0** |
+| SigLIP 2-B / SigLIP 2 So400m | 66.8 | 74.3 | | **83.9** | 81.8 | **89.0** |
 
-Two looks give +4.5 to +9.6 points and match zooming into everything. Full numbers are in
-[results/iwildcam/summary_final.md](results/iwildcam/summary_final.md). On DDR retina photos the looks
-don't help yet, which is what I'm fixing next.
+Two looks chosen by EIG add 6 to 21 points to the glance and do as well as encoding every crop, which
+takes 10 to 15 times as long. On my laptop (M5 Pro) the glance at a clip takes 18 to 24 ms and
+the glance with two looks 49 to 63 ms. Five of the six success thresholds of my proposal are met. The
+ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
+glance, in two attempts. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md)
+and [results/final/ddr2/test.md](results/final/ddr2/test.md).
 
-## Run it
+## Quick-run (no data, no GPU)
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest          # 43 tests: derivations, new pieces, controller on synthetic clips
-PYTHONPATH=. .venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
+.venv/bin/python -m pytest                     # 57 tests: the derivations against the code, the controller on synthetic clips
+.venv/bin/python scripts/quick_run.py          # the main table and figure of the report from the saved test runs
+.venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
 ```
 
-These two need no data. Dependencies are in `pyproject.toml`: Python 3.11, PyTorch ≥ 2.5, torchvision,
-Transformers ≥ 4.56, safetensors, NumPy, SciPy, pandas, scikit-learn, Pillow, Matplotlib, tqdm and pytest.
-ffmpeg is only needed to remake the videos, and a GPU (CUDA or Apple MPS) helps for encoding.
+`quick_run.py` takes about 10 seconds. It writes `results/quick_run/final.md` (Table 1, the ablation and the
+success metrics) and `results/quick_run/results.pdf` (Fig. 2), and checks the table line by line against the
+saved one. The repo holds slim copies of the per-clip test outputs (`clips_slim.csv.gz`, made by
+`scripts/slim_results.py`). `run_eval.py` writes the full ones. The seeds 0, 1 and 2 set the camera split,
+the training of the heads and the random looks.
+
+Dependencies are in `pyproject.toml`: Python 3.11, PyTorch ≥ 2.5, torchvision, Transformers ≥ 4.56,
+safetensors, NumPy, SciPy, pandas, scikit-learn, Pillow, Matplotlib, tqdm and pytest. ffmpeg is only
+needed to remake the videos, and a GPU (CUDA or Apple MPS) helps for encoding.
 
 <details>
 <summary>Full pipeline on real data</summary>
 
-Data lives outside the repo, in `../data` by default (set `EYES_DATA` to move it).
+Data lives outside the repo, in `../data` by default (set `EYES_DATA` to move it). Results go to
+`results/` (set `EYES_RESULTS` to move them).
 
 ```bash
 export PYTHONPATH=.
@@ -58,51 +71,76 @@ tar xzf $EYES_DATA/raw/iwildcam_v2.0.tar.gz -C $EYES_DATA/raw/iwildcam_v2.0
 python scripts/build_clips.py --dataset iwildcam --root $EYES_DATA/raw/iwildcam_v2.0 \
     --out $EYES_DATA/processed/iwildcam
 
-# 2. encode every frame once: glance, 9 crops, crop previews, CLS attention, and (--hires)
-#    the whole frame at 2x for baseline B1. Each frame is decoded once for all encoders listed.
-python scripts/cache_features.py --frames $EYES_DATA/processed/iwildcam/frames.csv \
-    --images $EYES_DATA/raw/iwildcam_v2.0 --encoders dinov2 clip siglip2 dinov3 --hires \
-    --out-root $EYES_DATA/features/iwildcam
-
-# 3. animal boxes for the crop labels (82 MB, read out of the 169 GB LILA archive by range requests)
+# 2. animal boxes for the crop labels of the training cameras (82 MB, read out of the 169 GB LILA
+#    archive by range requests). They are never used on test clips.
 python scripts/fetch_boxes.py --out $EYES_DATA/raw/iwildcam_mdv4
 
-# 4. fit on 10% held-out training cameras, run every method on the test clips, 3 seeds.
-#    The final method; drop the flags for the method exactly as proposed.
-python scripts/run_eval.py --dataset iwildcam --encoder dinov2 --seeds 0 1 2 \
-    --crop-labels boxes --predictor preview --vote-shape none --fusion gated --crop-effect fit
+# 3. encode every frame once. The base models give the glance, the 9 crops, the crop previews and the
+#    CLS attention (--hires adds the whole frame at 2x for that baseline). The large models give the looks.
+A="--frames $EYES_DATA/processed/iwildcam/frames.csv --images $EYES_DATA/raw/iwildcam_v2.0 --out-root $EYES_DATA/features/iwildcam"
+python scripts/cache_features.py $A --encoders dinov2 dinov3 clip siglip2 --hires
+for e in dinov2l dinov3l clipl siglip2so; do python scripts/cache_features.py $A --encoders $e; done
 
-# 5. Table I of the proposal + accuracy-vs-passes figure
-python scripts/summarize.py --dataset iwildcam
+# 4. the one test run of docs/final_protocol.md: the final method and each change removed, 3 seeds each.
+#    Every run fits on 10% held-out training cameras first. One run needs up to 30 GB of RAM.
+export EYES_RESULTS=results/final
+JOBS=7 bash scripts/final_test.sh
+python scripts/benchmark_latency.py results/final/latency_mac.json     # with nothing else running
+python scripts/summarize_final.py --midpoint results --latency results/final/latency_mac.json
+python scripts/make_figures.py --midpoint results --latency results/final/latency_mac.json
+python scripts/failure_analysis.py
 ```
 
-DDR runs the same steps with `--dataset ddr`, after this download:
+The midpoint runs in `results/iwildcam` that the final table compares with came from commit 1be1906.
+There, `run_eval.py` without flags is the method exactly as proposed, and `--crop-labels boxes --predictor
+preview --vote-shape none --fusion gated --crop-effect fit` is the midpoint method.
+
+The second DDR attempt ([docs/ddr_protocol_2.md](docs/ddr_protocol_2.md)) runs like this:
 
 ```bash
 python -c "from huggingface_hub import snapshot_download; snapshot_download('YBoWen/DDR-dataset', \
     repo_type='dataset', revision='cc2af821dbde42c545fd854d8e675c3bb74ca265', \
     allow_patterns=['DR_grading/*'], local_dir='$EYES_DATA/raw/ddr')"
-python scripts/build_clips.py --dataset ddr --root $EYES_DATA/raw/ddr --out $EYES_DATA/processed/ddr
+python scripts/build_clips.py --dataset ddr --root $EYES_DATA/raw/ddr --out $EYES_DATA/processed/ddr2 --with-valid
+B="--frames $EYES_DATA/processed/ddr2/frames.csv --images $EYES_DATA/raw/ddr --out-root $EYES_DATA/features/ddr2"
+python scripts/cache_features.py $B --encoders dinov2 dinov3 clip siglip2
+for e in dinov2l dinov3l clipl siglip2so; do python scripts/cache_features.py $B --encoders $e; done
+for e in dinov2 dinov3 clip siglip2; do for z in 448 896; do python scripts/cache_zoom.py $B --encoder $e --size $z; done; done
+for e in dinov2l dinov3l clipl siglip2so; do python scripts/cache_zoom.py $B --encoder $e --size 448; done
+export EYES_RESULTS=results/final
+bash scripts/ddr2.sh dev && python scripts/summarize_ddr2.py dev      # the choice, on the validation photos
+bash scripts/ddr2.sh test && python scripts/summarize_ddr2.py test    # once, on the test photos
 ```
 
-Encoders: `clip`, `siglip2`, `dinov2`, `dinov3` (all ViT-B). DINOv3 is gated on Hugging Face, so accept
-its licence and run `hf auth login` first. I did the full runs on one rented RTX PRO 6000 with
-[scripts/cloud_run.sh](scripts/cloud_run.sh).
+DINOv3 is gated on Hugging Face, so accept its licence and run `hf auth login` first. I did the midpoint
+runs on one rented RTX PRO 6000 and the final test on two rented RTX 5090s. The latency and the end of
+the second DDR attempt ran on my laptop.
 
 </details>
+
+## What I built and what I reused
+
+I wrote the method, the evaluation and the tests. That is everything in `eyes/` (eq. (1) with the
+correlation R, fitting R, the look predictor of eq. (2), the closed-form EIG of eq. (3), the controller,
+the empty class with gated fusion, the visit memory and the pair metric), `scripts/` and `tests/`.
+I reused the frozen encoders through Hugging Face Transformers (`facebook/dinov2-base`, `facebook/dinov2-large`,
+`facebook/dinov3-vitb16-pretrain-lvd1689m`, `facebook/dinov3-vitl16-pretrain-lvd1689m`, `openai/clip-vit-base-patch16`,
+`openai/clip-vit-large-patch14`, `google/siglip2-base-patch16-224`, `google/siglip2-so400m-patch14-224`),
+the MegaDetector v4 boxes published for iWildCam on LILA, the camera split of WILDS, and PyTorch, NumPy,
+SciPy, pandas, scikit-learn and Matplotlib.
 
 ## Where things are
 
 - `eyes/` is the method. `belief.py` combines the votes (eq. 1), `correlation.py` fits R,
-  `predictor.py` predicts a look before taking it (eq. 2), `eig.py` scores it (eq. 3) and
-  `controller.py` runs the glance, look, stop loop.
-- `scripts/` builds the clips, encodes the frames, runs the evaluation and makes the figures and videos.
+  `predictor.py` predicts a look before taking it (eq. 2), `eig.py` scores it (eq. 3),
+  `controller.py` runs the glance, look, stop loop, `boxes.py` makes the crop labels and the empty class,
+  `memory.py` carries the belief from one clip of a camera to the next, and `pairs.py` scores pairs of looks (metric 4).
+- `scripts/` builds the clips, encodes the frames, runs the evaluation and makes the tables, figures and videos.
 - `tests/` checks the math against the code.
-- `results/` has the saved summaries of every run.
-- `docs/` has the proposal, the midpoint memo and the project page.
-
-What changed from the proposal, and the first failure I had to fix, are in the
-[midpoint memo](docs/midpoint_memo.pdf).
+- `results/final/` has the test runs of the final method and of the second DDR attempt, `results/iwildcam/`
+  and `results/ddr/` the midpoint runs.
+- `docs/` has the protocols written before each test run, the proposal, the midpoint memo, the figures and
+  the project page.
 
 DA411 Computational Mathematics, final project (Option A), Dawit Chun.
 Data: iWildCam via WILDS and the MegaDetector boxes (CDLA-Permissive), DDR (CC BY-NC-SA 4.0).

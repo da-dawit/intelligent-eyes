@@ -8,3 +8,5 @@ __pycache__/
 results/**/clips.csv.gz
 # data lives outside the repo (see eyes/paths.py)
 data/
+# written by scripts/quick_run.py
+results/quick_run/

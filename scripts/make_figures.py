@@ -188,12 +188,15 @@ def main():
     ap.add_argument("--midpoint", default=str(paths.REPO / "results"))
     ap.add_argument("--latency", required=True)
     ap.add_argument("--out", default=str(paths.REPO / "docs" / "figures"))
+    ap.add_argument("--only-results", action="store_true", help="only results.pdf, which needs no data (the quick-run)")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     F = {g: runs_of(f"{g}_{l}{TAG}", False) for g, l in PAIRS}
-    frames = pd.read_csv(paths.processed("iwildcam") / "frames.csv")
     fig_results(F, Path(args.midpoint), json.load(open(args.latency)), out)
+    if args.only_results:
+        return
+    frames = pd.read_csv(paths.processed("iwildcam") / "frames.csv")
     fig_memory(F, frames, out)
     det = load_detections(paths.DATA / "raw" / "iwildcam_mdv4" / "iwildcam2022_mdv4_detections.json")
     info = clip_table(frames, det)
