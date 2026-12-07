@@ -1,12 +1,15 @@
 """Small copies of the per-clip outputs, so that the quick-run works from the repo alone.
 
-    python scripts/slim_results.py
+    python scripts/slim_results.py            the iWildCam runs
+    python scripts/slim_results.py speed      the speed-limit test runs (every draw kept, with the looks)
 
 The full outputs (results/**/clips.csv.gz, 226 MB for the final runs) stay out of git. For every final iWildCam
 run and the midpoint runs the main table compares with, this writes clips_slim.csv.gz next to them. It keeps the
 methods of the main table and figure and the columns they use. The random looks are averaged over their draws for
 each clip, which leaves every accuracy of the table as it is (each clip has the same number of draws).
 """
+
+import sys
 
 import pandas as pd
 
@@ -31,7 +34,27 @@ def slim(df: pd.DataFrame, methods: list[str]) -> pd.DataFrame:
     return out[COLS]
 
 
+SPEED = RES / "final" / "speed"
+SPEED_METHODS = ["glance", "eyes_b2", "eyesmix_b2", "eyesmix_stop", "random_b2", "attention_b2", "all9", "best_pair", "hires"]
+SPEED_COLS = ["method", "draw", "clip_id", "camera", "label", "correct", "passes", "looks"]
+
+
+def speed():
+    """The methods and columns scripts/summarize_speed.py reads. Draws are kept, because it counts where each look lands."""
+    total = 0
+    for f in sorted(SPEED.glob("*/seed*/clips.csv.gz")):
+        if f.parent.parent.name.endswith("-dev"):
+            continue
+        dst = f.with_name("clips_slim.csv.gz")
+        df = pd.read_csv(f)
+        df[df.method.isin(SPEED_METHODS)][SPEED_COLS].to_csv(dst, index=False, compression={"method": "gzip", "mtime": 0})
+        total += dst.stat().st_size
+    print(f"speed: total {total / 1e6:.1f} MB")
+
+
 def main():
+    if sys.argv[1:] == ["speed"]:
+        return speed()
     runs = sorted(d for d in FINAL.iterdir() if d.is_dir()) + MIDPOINT
     total = 0
     for run in runs:

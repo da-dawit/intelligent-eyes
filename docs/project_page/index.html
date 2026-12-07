@@ -80,8 +80,9 @@
           clip to clip while the same animal is probably still in front of the camera. On the WILDS iWildCam test
           cameras, two looks then reach 86.0&ndash;92.7% for four frozen encoders. That is 6.6&ndash;10.1 points above the
           midpoint method, at 2.3&ndash;3.0 times the encoder time of the glance. On DDR retina photos the looks do not
-          help, also not when they are cut from the original photos, and I explain why I think that is. On V* Bench,
-          zero-shot, they do not help either, because without training nothing tells them where a small object is.</p>
+          help, also not when they are cut from the original photos, and I explain why I think that is. On the
+          speed-limit benchmark of the attention-sampling papers the looks find the sign, but at 2&times; they cannot
+          read it, and 747 training photos are too few for the heads.</p>
         </div>
       </div>
     </div>
@@ -365,7 +366,7 @@
       <a class="tag is-medium is-light" href="#memory">Visit memory</a>
       <a class="tag is-medium is-light" href="#synthetic">Synthetic clips</a>
       <a class="tag is-medium is-light" href="#ddr">DDR retina photos</a>
-      <a class="tag is-medium is-light" href="#vstar">V* Bench</a>
+      <a class="tag is-medium is-light" href="#speed">Speed limits</a>
     </div>
 
     <h3 class="title is-4" id="iwildcam">iWildCam test cameras</h3>
@@ -524,26 +525,35 @@
     encoded at 448&nbsp;px by the large encoder, mean of 3 seeds.</p>
     <div class="table-container"><table class="table results-table ddr-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Glance only</td><td>67.9<span>&kappa; 0.65</span></td><td>69.2<span>&kappa; 0.67</span></td><td>65.5<span>&kappa; 0.61</span></td><td>65.9<span>&kappa; 0.61</span></td></tr><tr><td>2 random looks</td><td>67.7<span>&kappa; 0.69</span></td><td>68.7<span>&kappa; 0.70</span></td><td>64.1<span>&kappa; 0.64</span></td><td>63.6<span>&kappa; 0.64</span></td></tr><tr><td>2 looks by attention (B3)</td><td>67.7<span>&kappa; 0.69</span></td><td>69.7<span>&kappa; 0.71</span></td><td>63.4<span>&kappa; 0.63</span></td><td>&ndash;</td></tr><tr><td><b>2 looks by EIG</b></td><td>67.0<span>&kappa; 0.69</span></td><td>68.1<span>&kappa; 0.71</span></td><td>63.2<span>&kappa; 0.65</span></td><td>63.1<span>&kappa; 0.65</span></td></tr><tr><td>EIG decides how many</td><td>68.6<span>&kappa; 0.69</span></td><td>68.3<span>&kappa; 0.70</span></td><td>64.4<span>&kappa; 0.64</span></td><td>64.3<span>&kappa; 0.64</span></td></tr><tr><td>Every crop</td><td>64.8<span>&kappa; 0.68</span></td><td>65.9<span>&kappa; 0.69</span></td><td>62.3<span>&kappa; 0.65</span></td><td>61.6<span>&kappa; 0.65</span></td></tr><tr><td>Whole photo at 448 px (B1)</td><td>71.4<span>&kappa; 0.70</span></td><td>71.8<span>&kappa; 0.70</span></td><td>65.3<span>&kappa; 0.60</span></td><td>65.7<span>&kappa; 0.59</span></td></tr><tr><td>Best pair (knows the grade)</td><td>78.5<span>&kappa; 0.80</span></td><td>78.5<span>&kappa; 0.80</span></td><td>74.0<span>&kappa; 0.75</span></td><td>74.4<span>&kappa; 0.77</span></td></tr><tr><td>EIG minus glance (points)</td><td>-0.9<span>[-2.0, +0.2]</span></td><td>-1.1<span>[-2.3, -0.1]</span></td><td>-2.4<span>[-3.4, -1.3]</span></td><td>-2.8<span>[-3.9, -1.7]</span></td></tr><tr><td>EIG minus random (points)</td><td>-0.6<span>[-1.2, -0.1]</span></td><td>-0.6<span>[-1.2, -0.1]</span></td><td>-0.9<span>[-1.4, -0.4]</span></td><td>-0.5<span>[-1.0, +0.0]</span></td></tr></tbody></table></div>
 
-    <h3 class="title is-4" id="vstar">V* Bench: small objects, zero-shot (a null result)</h3>
+    <h3 class="title is-4" id="speed">Speed limits: the looks find the sign but cannot read it</h3>
     <div class="content has-text-justified">
-      <p>V* Bench (Wu and Xie, 2024) asks about small objects in large photos. It was the stretch goal of my proposal.
-      There is nothing to train on, so I tried the eyes zero-shot with the two families that have a text tower, CLIP
-      and SigLIP&nbsp;2, and wrote the setup down before the first result
-      (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/vstar_protocol.md">protocol</a>). The
-      targets are tiny, a median of 7&nbsp;px in the glance, and the crop that holds the target answers 11 points more
-      of the 115 direct-attribute questions than the glance. So a 2&times; look can help here.</p>
-      <p>The zero-shot eyes answer exactly as many questions as the glance (Table 8). To find out why, I left the
-      method as it was and measured its parts. Without training, neither the preview nor the look itself can tell
-      which crop holds the target (AUC 0.51 to 0.61). So the looks of EIG land on the target about as often as random
-      looks, and the gate lets almost none of them in. When the gate and the place of the target are taken from the
-      boxes, the same controller gets 33.0 and 33.9% with two looks, as much as every crop. The Bayes part and the EIG
-      work once they know where the object is. On iWildCam that guess comes from the empty class trained on detector
-      boxes, and V* has nothing to train it on.</p>
+      <p>The third test uses a benchmark that other people built for "look at the whole image, then zoom in" methods:
+      the speed-limit photos of the Swedish Traffic Signs dataset, with the split of Katharopoulos and Fleuret (2019).
+      There are 747 training photos from one drive and 684 test photos from another, each 1280&times;960, labelled
+      no sign, 50, 70 or 80&nbsp;km/h. Two thirds of the test photos have no sign. I wrote the setup down and committed it
+      before any feature was computed
+      (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/speed_protocol.md">protocol</a>), applied the
+      method unchanged, and ran the test once.</p>
+      <p>No version of the method beats answering "no sign" every time (65.9%, Table 8). The final method is 7 points
+      above vanilla for CLIP and SigLIP&nbsp;2, and not above it for DINOv2 and DINOv3. It is 5 to 17 points above the
+      method as proposed, and level with the midpoint method. Within the final method, EIG chooses no better than random
+      looks, and every crop is better than two looks (Table 9).</p>
+      <p>The parts show why. Finding works: EIG's two looks hold the sign in 93 to 97% of the sign photos, random looks in
+      69%. Reading does not: a median sign is about 15&nbsp;px in a look, and with the looks 80&nbsp;km/h gets better while
+      50 and 70 mostly get worse. And the heads, set on 100,000 iWildCam frames, fit the 672 training photos perfectly
+      and then fail on a new drive. A strongly regularised logistic regression on the same glance features gets only
+      65 to 72%, about the share of photos with no sign. The published methods train whole networks on 100&nbsp;px
+      patches at full resolution and reach 91 to 98.5%. So this test marks where the method stops: the object has to
+      be readable in a 2&times; crop, and the heads need more than a few hundred training images.</p>
     </div>
-    <p class="caption"><b>Table 8.</b> V* Bench, the 115 direct-attribute questions, accuracy (%). Glances by the
-    base encoder, looks by the large one, every scalar fitted on the other half of the questions. The starred rows
-    take the truth from the boxes of the questions being answered, so they only show which part fails.</p>
-    <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Glance only</td><td>27.8</td><td>26.1</td></tr><tr><td>2 random looks</td><td>28.2</td><td>25.6</td></tr><tr><td><b>2 looks by EIG</b></td><td>27.8</td><td>26.1</td></tr><tr><td>Every crop</td><td>27.8</td><td>27.8</td></tr><tr><td>2 looks by EIG, true gate and place*</td><td>33.0</td><td>33.9</td></tr><tr><td>Every crop, true gate*</td><td>34.8</td><td>33.9</td></tr><tr><td>The crop with the target alone*</td><td>39.1</td><td>37.4</td></tr><tr><td>Looks by EIG that hold the target (%)</td><td>22.2<span>chance 28.5</span></td><td>29.1<span>chance 28.5</span></td></tr></tbody></table></div>
+    <p class="caption"><b>Table 8.</b> Speed limits, the 684 test photos, accuracy (%) with balanced accuracy (the mean
+    of the four per-class accuracies) and encoder time per photo on my laptop under it, mean of 3 seeds. Differences
+    with 95% intervals over the 117 test sequences.</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Vanilla: glance only</td><td>47.8<span>bal. 42.5, 7&nbsp;ms</span></td><td>43.8<span>bal. 36.8, 7&nbsp;ms</span></td><td>52.5<span>bal. 43.4, 6&nbsp;ms</span></td><td>42.1<span>bal. 46.3, 6&nbsp;ms</span></td></tr><tr><td>Method as proposed, 2 looks</td><td>40.4<span>bal. 33.9, 20&nbsp;ms</span></td><td>39.6<span>bal. 36.5, 20&nbsp;ms</span></td><td>42.8<span>bal. 44.1, 17&nbsp;ms</span></td><td>39.5<span>bal. 55.3, 18&nbsp;ms</span></td></tr><tr><td>Midpoint method, 2 looks</td><td>47.9<span>bal. 38.7, 20&nbsp;ms</span></td><td>45.8<span>bal. 36.7, 20&nbsp;ms</span></td><td>60.1<span>bal. 53.5, 17&nbsp;ms</span></td><td>49.8<span>bal. 57.0, 18&nbsp;ms</span></td></tr><tr><td><b>Final method, 2 looks</b></td><td>45.5<span>bal. 31.8, 40&nbsp;ms</span></td><td>45.7<span>bal. 33.6, 38&nbsp;ms</span></td><td>60.0<span>bal. 50.5, 36&nbsp;ms</span></td><td>49.2<span>bal. 51.2, 48&nbsp;ms</span></td></tr><tr><td>Large encoder on the whole photo</td><td>57.1<span>bal. 39.5, 17&nbsp;ms</span></td><td>48.6<span>bal. 36.2, 16&nbsp;ms</span></td><td>64.9<span>bal. 49.5, 15&nbsp;ms</span></td><td>49.0<span>bal. 49.3, 21&nbsp;ms</span></td></tr><tr><td>Whole photo at 448&nbsp;px (B1)</td><td>53.3<span>bal. 35.9, 18&nbsp;ms</span></td><td>50.6<span>bal. 40.7, 15&nbsp;ms</span></td><td>55.0<span>bal. 48.0, 13&nbsp;ms</span></td><td>41.5<span>bal. 50.7, 14&nbsp;ms</span></td></tr><tr><td>Final minus vanilla (points)</td><td>-2.3<span>[-7.4, +2.8]</span></td><td>+1.9<span>[-1.9, +5.7]</span></td><td>+7.5<span>[+4.4, +11.1]</span></td><td>+7.1<span>[+3.5, +10.9]</span></td></tr><tr><td>Final minus as proposed (points)</td><td>+5.0<span>[-0.5, +10.4]</span></td><td>+6.1<span>[+2.3, +9.9]</span></td><td>+17.2<span>[+11.5, +23.5]</span></td><td>+9.6<span>[+3.5, +16.1]</span></td></tr><tr><td>Final minus large encoder (points)</td><td>-11.6<span>[-18.5, -4.9]</span></td><td>-2.9<span>[-10.8, +5.2]</span></td><td>-4.9<span>[-12.3, +2.7]</span></td><td>+0.1<span>[-7.7, +8.2]</span></td></tr></tbody></table></div>
+    <p class="caption"><b>Table 9.</b> Speed limits, how the two looks of the final method are chosen, with the same heads
+    and fusion. *The best pair knows the label, so it is a ceiling and not a method. The last two rows count the sign
+    photos where a taken look holds at least half of the sign (from the test boxes, only to describe what happened).</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>2 random looks</td><td>47.6<span>bal. 37.7</span></td><td>47.3<span>bal. 36.2</span></td><td>59.0<span>bal. 49.6</span></td><td>48.5<span>bal. 51.8</span></td></tr><tr><td>2 looks by attention (B3)</td><td>47.4<span>bal. 36.0</span></td><td>45.8<span>bal. 33.0</span></td><td>55.9<span>bal. 45.0</span></td><td>&ndash;</td></tr><tr><td><b>2 looks by EIG</b></td><td>45.5<span>bal. 31.8</span></td><td>45.7<span>bal. 33.6</span></td><td>60.0<span>bal. 50.5</span></td><td>49.2<span>bal. 51.2</span></td></tr><tr><td>Every crop</td><td>47.6<span>bal. 28.2</span></td><td>51.4<span>bal. 32.3</span></td><td>63.3<span>bal. 46.9</span></td><td>53.6<span>bal. 45.6</span></td></tr><tr><td>Best pair of looks*</td><td>81.9<span>bal. 64.6</span></td><td>82.1<span>bal. 63.1</span></td><td>85.7<span>bal. 71.0</span></td><td>87.6<span>bal. 74.1</span></td></tr><tr><td>EIG minus random (points)</td><td>-2.2<span>[-4.4, -0.1]</span></td><td>-1.6<span>[-3.2, +0.0]</span></td><td>+1.0<span>[-0.6, +2.5]</span></td><td>+0.7<span>[-1.1, +2.5]</span></td></tr><tr><td>EIG minus attention (points)</td><td>-1.9<span>[-4.2, +0.2]</span></td><td>-0.0<span>[-1.9, +1.9]</span></td><td>+4.1<span>[+1.6, +6.7]</span></td><td>&ndash;</td></tr><tr><td>Best pair minus EIG (points)</td><td>+36.5<span>[+31.2, +41.9]</span></td><td>+36.4<span>[+30.2, +42.2]</span></td><td>+25.7<span>[+20.6, +30.8]</span></td><td>+38.5<span>[+32.4, +44.2]</span></td></tr><tr><td>A random look finds the sign (%)</td><td>69%</td><td>69%</td><td>69%</td><td>69%</td></tr><tr><td>A look by EIG finds the sign (%)</td><td>96%</td><td>93%</td><td>96%</td><td>97%</td></tr></tbody></table></div>
   </div>
 </section>
 
@@ -572,11 +582,11 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 60 tests, no data needed
+.venv/bin/python -m pytest                          # 59 tests, no data needed
 .venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
 .venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
 # full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,
-# V* Bench: scripts/vstar.py (all steps in README.md)</code></pre>
+# speed limits: build_clips --dataset speed -&gt; cache_features -&gt; scripts/speed.sh test (README.md)</code></pre>
   </div>
 </section>
 

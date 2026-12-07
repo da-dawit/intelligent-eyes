@@ -30,16 +30,15 @@ the glance with two looks 49 to 63 ms. Running the large model on every frame in
 less accurate (DINOv2 and DINOv3, added after the test run). Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
 glance, in two attempts. On the validation photos one head that reads the crops together does beat the
-glance, so there it is the separate votes that lose the grade. On V* Bench, zero-shot, the eyes add nothing because without training they
-cannot tell which crop holds the target. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
-[results/final/ddr2/test.md](results/final/ddr2/test.md) and [results/final/vstar](results/final/vstar).
+glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
+[results/final/ddr2/test.md](results/final/ddr2/test.md) and [results/final/speed/speed.md](results/final/speed/speed.md).
 
 ## Quick-run (no data, no GPU)
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                     # 60 tests: the derivations against the code, the controller on synthetic clips
+.venv/bin/python -m pytest                     # 59 tests: the derivations against the code, the controller on synthetic clips
 .venv/bin/python scripts/quick_run.py          # the main table and figure of the report from the saved test runs
 .venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
 ```
@@ -120,15 +119,19 @@ bash scripts/ddr2.sh test && python scripts/summarize_ddr2.py test    # once, on
 python scripts/ddr_joint.py        # afterwards, validation photos only: one head on the glance and the crops together
 ```
 
-V* Bench ([docs/vstar_protocol.md](docs/vstar_protocol.md)) ran on my laptop:
+The speed-limit test ([docs/speed_protocol.md](docs/speed_protocol.md)) ran on my laptop. The photos and the
+split come from the script of Katharopoulos and Fleuret (github.com/idiap/attention-sampling):
 
 ```bash
-python -c "from huggingface_hub import snapshot_download; snapshot_download('craigwu/vstar_bench', \
-    repo_type='dataset', revision='d9ae62c903da0c98336e85c5ee89cd863b04b4da', \
-    allow_patterns=['direct_attributes/*', 'relative_position/*'], local_dir='$EYES_DATA/raw/vstar')"
+B=https://www.cvl.isy.liu.se/research/trafficSigns/swedishSignsSummer
+for s in 1 2; do mkdir -p $EYES_DATA/raw/sts/Set$s && cd $EYES_DATA/raw/sts/Set$s && curl -O $B/Set$s/annotations.txt \
+    && curl -O $B/Set$s/Set${s}Part0.zip && unzip -q Set${s}Part0.zip && cd -; done
+python scripts/build_clips.py --dataset speed --root $EYES_DATA/raw/sts --out $EYES_DATA/processed/speed
+B="--frames $EYES_DATA/processed/speed/frames.csv --images $EYES_DATA/raw/sts --out-root $EYES_DATA/features/speed"
+python scripts/cache_features.py $B --encoders dinov2 dinov3 clip siglip2 --hires
+python scripts/cache_features.py $B --encoders dinov2l dinov3l clipl siglip2so
 export EYES_RESULTS=results/final
-for f in clip siglip2; do python scripts/vstar.py encode --family $f; done
-python scripts/vstar.py step1 && python scripts/vstar.py step2 && python scripts/vstar.py diagnose
+bash scripts/speed.sh test         # every run of the protocol, then results/final/speed/speed.md
 ```
 
 DINOv3 is gated on Hugging Face, so accept its licence and run `hf auth login` first. I did the midpoint

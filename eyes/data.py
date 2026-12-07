@@ -187,6 +187,6 @@ def build_speed(root: str | Path) -> tuple[pd.DataFrame, dict, dict]:
     stats = dict(frames=len(frames), by_split=frames.groupby("split").size().to_dict(),
                  classes={SPEED_CLASSES[k]: v for k, v in counts.to_dict("index").items()},
                  sequences=frames.groupby("split")["camera"].nunique().to_dict(),
-                 sizes=df.groupby(["W", "H"]).size().rename(lambda t: f"{t[0]}x{t[1]}").to_dict(),
+                 sizes={f"{w}x{h}": int(n) for (w, h), n in df.groupby(["W", "H"]).size().items()},
                  median_sign_px=df.dropna(subset=["sign_px"]).groupby("split")["sign_px"].median().round(1).to_dict())
     return frames, dict(images=images), stats

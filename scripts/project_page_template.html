@@ -80,8 +80,9 @@
           clip to clip while the same animal is probably still in front of the camera. On the WILDS iWildCam test
           cameras, two looks then reach __FINAL__% for four frozen encoders. That is __VS_MID__ points above the
           midpoint method, at __RATIO__ times the encoder time of the glance. On DDR retina photos the looks do not
-          help, also not when they are cut from the original photos, and I explain why I think that is. On V* Bench,
-          zero-shot, they do not help either, because without training nothing tells them where a small object is.</p>
+          help, also not when they are cut from the original photos, and I explain why I think that is. On the
+          speed-limit benchmark of the attention-sampling papers the looks find the sign, but at 2&times; they cannot
+          read it, and 747 training photos are too few for the heads.</p>
         </div>
       </div>
     </div>
@@ -241,7 +242,7 @@
       <a class="tag is-medium is-light" href="#memory">Visit memory</a>
       <a class="tag is-medium is-light" href="#synthetic">Synthetic clips</a>
       <a class="tag is-medium is-light" href="#ddr">DDR retina photos</a>
-      <a class="tag is-medium is-light" href="#vstar">V* Bench</a>
+      <a class="tag is-medium is-light" href="#speed">Speed limits</a>
     </div>
 
     <h3 class="title is-4" id="iwildcam">iWildCam test cameras</h3>
@@ -400,26 +401,35 @@
     encoded at 448&nbsp;px by the large encoder, mean of 3 seeds.</p>
     <div class="table-container">__DDR2__</div>
 
-    <h3 class="title is-4" id="vstar">V* Bench: small objects, zero-shot (a null result)</h3>
+    <h3 class="title is-4" id="speed">Speed limits: the looks find the sign but cannot read it</h3>
     <div class="content has-text-justified">
-      <p>V* Bench (Wu and Xie, 2024) asks about small objects in large photos. It was the stretch goal of my proposal.
-      There is nothing to train on, so I tried the eyes zero-shot with the two families that have a text tower, CLIP
-      and SigLIP&nbsp;2, and wrote the setup down before the first result
-      (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/vstar_protocol.md">protocol</a>). The
-      targets are tiny, a median of 7&nbsp;px in the glance, and the crop that holds the target answers 11 points more
-      of the 115 direct-attribute questions than the glance. So a 2&times; look can help here.</p>
-      <p>The zero-shot eyes answer exactly as many questions as the glance (Table 8). To find out why, I left the
-      method as it was and measured its parts. Without training, neither the preview nor the look itself can tell
-      which crop holds the target (AUC 0.51 to 0.61). So the looks of EIG land on the target about as often as random
-      looks, and the gate lets almost none of them in. When the gate and the place of the target are taken from the
-      boxes, the same controller gets 33.0 and 33.9% with two looks, as much as every crop. The Bayes part and the EIG
-      work once they know where the object is. On iWildCam that guess comes from the empty class trained on detector
-      boxes, and V* has nothing to train it on.</p>
+      <p>The third test uses a benchmark that other people built for "look at the whole image, then zoom in" methods:
+      the speed-limit photos of the Swedish Traffic Signs dataset, with the split of Katharopoulos and Fleuret (2019).
+      There are 747 training photos from one drive and 684 test photos from another, each 1280&times;960, labelled
+      no sign, 50, 70 or 80&nbsp;km/h. Two thirds of the test photos have no sign. I wrote the setup down and committed it
+      before any feature was computed
+      (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/speed_protocol.md">protocol</a>), applied the
+      method unchanged, and ran the test once.</p>
+      <p>No version of the method beats answering "no sign" every time (65.9%, Table 8). The final method is 7 points
+      above vanilla for CLIP and SigLIP&nbsp;2, and not above it for DINOv2 and DINOv3. It is 5 to 17 points above the
+      method as proposed, and level with the midpoint method. Within the final method, EIG chooses no better than random
+      looks, and every crop is better than two looks (Table 9).</p>
+      <p>The parts show why. Finding works: EIG's two looks hold the sign in 93 to 97% of the sign photos, random looks in
+      69%. Reading does not: a median sign is about 15&nbsp;px in a look, and with the looks 80&nbsp;km/h gets better while
+      50 and 70 mostly get worse. And the heads, set on 100,000 iWildCam frames, fit the 672 training photos perfectly
+      and then fail on a new drive. A strongly regularised logistic regression on the same glance features gets only
+      65 to 72%, about the share of photos with no sign. The published methods train whole networks on 100&nbsp;px
+      patches at full resolution and reach 91 to 98.5%. So this test marks where the method stops: the object has to
+      be readable in a 2&times; crop, and the heads need more than a few hundred training images.</p>
     </div>
-    <p class="caption"><b>Table 8.</b> V* Bench, the 115 direct-attribute questions, accuracy (%). Glances by the
-    base encoder, looks by the large one, every scalar fitted on the other half of the questions. The starred rows
-    take the truth from the boxes of the questions being answered, so they only show which part fails.</p>
-    <div class="table-container">__VSTAR__</div>
+    <p class="caption"><b>Table 8.</b> Speed limits, the 684 test photos, accuracy (%) with balanced accuracy (the mean
+    of the four per-class accuracies) and encoder time per photo on my laptop under it, mean of 3 seeds. Differences
+    with 95% intervals over the 117 test sequences.</p>
+    <div class="table-container">__SPEED1__</div>
+    <p class="caption"><b>Table 9.</b> Speed limits, how the two looks of the final method are chosen, with the same heads
+    and fusion. *The best pair knows the label, so it is a ceiling and not a method. The last two rows count the sign
+    photos where a taken look holds at least half of the sign (from the test boxes, only to describe what happened).</p>
+    <div class="table-container">__SPEED2__</div>
   </div>
 </section>
 
@@ -448,11 +458,11 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 60 tests, no data needed
+.venv/bin/python -m pytest                          # 59 tests, no data needed
 .venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
 .venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
 # full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,
-# V* Bench: scripts/vstar.py (all steps in README.md)</code></pre>
+# speed limits: build_clips --dataset speed -&gt; cache_features -&gt; scripts/speed.sh test (README.md)</code></pre>
   </div>
 </section>
 

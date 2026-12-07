@@ -108,7 +108,7 @@ def main():
          "Differences in points with the 95% interval from resampling the recording sequences.\n"]
 
     # 1. vanilla, as proposed, midpoint, final
-    L += ["## From vanilla to the final method\n", "| | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
+    L += ["## From vanilla to the final method\n", "| method | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
     rows = [("vanilla: glance only, heads of the proposal", "proposed", "glance", lambda g, l: lat[g]["look_224"]),
             ("as proposed: 2 looks by EIG, small encoder", "proposed", "eyes_b2", lambda g, l: lat[g]["look_224"] * 3),
             ("midpoint method", "midpoint", "eyesmix_b2", lambda g, l: lat[g]["look_224"] * 3),
@@ -129,7 +129,7 @@ def main():
                                                 for g, _ in PAIRS) + " |")
 
     # 2. how the two looks are chosen, inside the final method
-    L += ["", "## How the two looks are chosen (final method: same heads, same fusion)\n", "| | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
+    L += ["", "## How the two looks are chosen (final method: same heads, same fusion)\n", "| looks chosen by | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
     looks = [("glance only", "glance"), ("2 random looks (10 draws)", "random_b2"), ("2 looks by attention", "attention_b2"),
              ("2 looks by EIG", "eyesmix_b2"), ("EIG decides how many", "eyesmix_stop"), ("every crop (9 looks)", "all9"),
              ("best pair of looks (knows the label, a ceiling)", "best_pair")]
@@ -145,12 +145,12 @@ def main():
 
     # 3. does a look find the sign?
     L += ["", "## How often a look finds the sign (test photos with a sign, a taken look holds at least half of it)\n",
-          "| | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
+          "| looks that find the sign | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
     for name, m in (("2 random looks", "random_b2"), ("2 looks by attention", "attention_b2"), ("2 looks by EIG", "eyesmix_b2"), ("best pair", "best_pair")):
         L.append(f"| {name} | " + " | ".join(f"{found(R[g]['final'], m, holds):.0f}%" if score(R[g]["final"], m) else "n/a" for g, _ in PAIRS) + " |")
 
     # 4. per class
-    L += ["", "## Accuracy per class (%), glance only and final method\n", "| | " + " | ".join(f"{NAMES[g]} glance | {NAMES[g]} final" for g, _ in PAIRS) + " |",
+    L += ["", "## Accuracy per class (%), glance only and final method\n", "| class | " + " | ".join(f"{NAMES[g]} glance | {NAMES[g]} final" for g, _ in PAIRS) + " |",
           "|---|" + "---|" * 2 * len(PAIRS)]
     pc = {g: (per_class(R[g]["final"], "glance"), per_class(R[g]["final"], "eyesmix_b2")) for g, _ in PAIRS if R[g]["final"]}
     for k, c in enumerate(CLASSES):

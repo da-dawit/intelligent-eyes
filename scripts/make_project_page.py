@@ -4,7 +4,7 @@
 
 Layout and styles follow the Nerfies project page (CC BY-SA 4.0, credited in the footer). All files are local, so the
 page also works offline. The numbers come from the test runs in results/final/ (final method and ablations, written by
-scripts/final_test.sh, plus the two DDR attempts and V* Bench) and from the midpoint runs in results/iwildcam/ (the method as
+scripts/final_test.sh, plus the two DDR attempts and the speed-limit test) and from the midpoint runs in results/iwildcam/ (the method as
 proposed is <encoder>, the midpoint method <encoder>-boxes-preview-gated-tau). The figures of the final report
 (docs/figures/, scripts/make_figures.py) are copied next to the page. MegaDetector boxes are used only to measure where
 looks land, never by the method. docs/project_page/ is a complete site (GitHub Pages serves docs/ from main).
@@ -190,15 +190,12 @@ def md_table(text, first_header):
 
 
 
-def vstar():
-    """V* Bench, direct attributes, for each family: the accuracy table and the target-finding rows of diagnosis.md."""
-    text = (FINAL_ROOT / "vstar" / "diagnosis.md").read_text()
-    out = {}
-    for part in text.split("\n## ")[1:]:
-        acc = {r[0]: [c.split(" [")[0] for c in r[1:]] for r in md_table(part, "accuracy (%)")}
-        find = {r[0]: r[1] for r in md_table(part, "finding the target")}
-        out[part.split(" (")[0]] = acc, find
-    return out
+def speed():
+    """The speed-limit tables of results/final/speed/speed.md (scripts/summarize_speed.py), by first header."""
+    text = (FINAL_ROOT / "speed" / "speed.md").read_text()
+    heads = ("method", "final method minus ..., accuracy", "final method minus ..., balanced accuracy", "looks chosen by",
+             "difference, accuracy", "looks that find the sign", "class")
+    return {h: md_table(text, h) for h in heads}
 
 
 def synthetic():
@@ -481,18 +478,34 @@ def ddr_html(rows, names):
 
 
 
-def vstar_html(v):
-    """Table 8: V* Bench, direct attributes. The starred rows take the truth from the boxes."""
-    rows = [("Glance only", "glance only", 0), ("2 random looks", "2 random looks", 0), ("<b>2 looks by EIG</b>", "2 looks by EIG", 0),
-            ("Every crop", "every crop", 0), ("2 looks by EIG, true gate and place*", "2 looks by EIG", 3),
-            ("Every crop, true gate*", "every crop", 1), ("The crop with the target alone*", "the target crop alone", 0)]
-    names = list(v)
+def speed_html(t):
+    """Tables 8 and 9: speed limits. Cells 'accuracy / balanced (ms)' become the accuracy with the rest under it."""
+    names = [n for _, n in ENCODERS]
     head = "<tr><th></th>" + "".join(f"<th>{n}</th>" for n in names) + "</tr>"
-    body = [f"<tr><td>{lab}</td>" + "".join(f"<td>{v[n][0][key][col]}</td>" for n in names) + "</tr>" for lab, key, col in rows]
-    hit, chance = "2 looks by EIG: share that hold the target", "windows that hold the target (what 2 random looks hit)"
-    body.append("<tr><td>Looks by EIG that hold the target (%)</td>"
-                + "".join(f"<td>{v[n][1][hit].rstrip('%')}<span>chance {v[n][1][chance].rstrip('%')}</span></td>" for n in names) + "</tr>")
-    return f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
+
+    def acc_cell(c):
+        m = re.match(r"([\d.]+) / ([\d.]+)(?: \((\d+) ms\))?", c)
+        if not m:
+            return "<td>&ndash;</td>"
+        ms = f", {m.group(3)}&nbsp;ms" if m.group(3) else ""
+        return f"<td>{m.group(1)}<span>bal. {m.group(2)}{ms}</span></td>"
+
+    def diff_cell(c):
+        return f"<td>{c.split(' [')[0]}<span>[{c.split(' [')[1]}</span></td>" if " [" in c else "<td>&ndash;</td>"
+
+    def rows_html(rows, labels, cell):
+        out = []
+        for r in rows:
+            if r[0] in labels:
+                lab = labels[r[0]]
+                out.append(f"<tr><td>{lab}</td>{''.join(cell(c) for c in r[1:])}</tr>")
+        return out
+
+    first = rows_html(t["method"], SPEED_ROWS, acc_cell) + rows_html(t["final method minus ..., accuracy"], SPEED_DIFFS, diff_cell)
+    second = (rows_html(t["looks chosen by"], SPEED_LOOKS, acc_cell) + rows_html(t["difference, accuracy"], SPEED_LOOK_DIFFS, diff_cell)
+              + [f"<tr><td>{SPEED_FIND[r[0]]}</td>" + "".join(f"<td>{c}</td>" for c in r[1:]) + "</tr>" for r in t["looks that find the sign"] if r[0] in SPEED_FIND])
+    table = lambda body: f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
+    return table(first), table(second)
 
 
 def video_rows(video_dir, name):
@@ -657,6 +670,20 @@ pre { white-space: pre; overflow-x: auto; }
 """
 
 
+SPEED_ROWS = {"vanilla: glance only, heads of the proposal": "Vanilla: glance only",
+              "as proposed: 2 looks by EIG, small encoder": "Method as proposed, 2 looks",
+              "midpoint method": "Midpoint method, 2 looks",
+              "**final method**: glance by the small encoder, 2 looks by the large one": "<b>Final method, 2 looks</b>",
+              "the large encoder on the whole photo (glance only)": "Large encoder on the whole photo",
+              "the whole photo at 448 px, small encoder (B1)": "Whole photo at 448&nbsp;px (B1)"}
+SPEED_DIFFS = {"vanilla": "Final minus vanilla (points)", "the method as proposed": "Final minus as proposed (points)",
+               "the large encoder on the whole photo": "Final minus large encoder (points)"}
+SPEED_LOOKS = {"2 random looks (10 draws)": "2 random looks", "2 looks by attention": "2 looks by attention (B3)",
+               "2 looks by EIG": "<b>2 looks by EIG</b>", "every crop (9 looks)": "Every crop",
+               "best pair of looks (knows the label, a ceiling)": "Best pair of looks*"}
+SPEED_LOOK_DIFFS = {"EIG minus random": "EIG minus random (points)", "EIG minus attention": "EIG minus attention (points)",
+                    "best pair minus EIG (how far from the best)": "Best pair minus EIG (points)"}
+SPEED_FIND = {"2 random looks": "A random look finds the sign (%)", "2 looks by EIG": "A look by EIG finds the sign (%)"}
 DDR_NAMES = {"glance only": "Glance only", "2 random looks": "2 random looks", "2 looks by attention": "2 looks by attention (B3)",
              "2 looks by EIG": "2 looks by EIG", "EIG decides how many": "EIG decides how many", "every crop": "Every crop",
              "whole photo at 2x": "Whole photo at 448 px (B1)", "whole photo at 448 px, small encoder": "Whole photo at 448 px (B1)",
@@ -680,6 +707,7 @@ def main():
     data, lat = numbers(), json.load(open(args.latency))
     hits, hist, syn = look_hits(frames), history(), synthetic()
     first, second = ddr()
+    speed_tables = speed_html(speed())
     fig_curves(data, out / "static" / "images" / "curves.png")
     fig_diagnosis(hits, out / "static" / "images" / "diagnosis.png")
     fig_synthetic(syn, out / "static" / "images" / "synthetic.png")
@@ -701,7 +729,8 @@ def main():
             .replace("__ABLATION__", ablation_html(ablation()))
             .replace("__DDR1__", ddr_html(first, DDR_NAMES))
             .replace("__DDR2__", ddr_html(second, DDR_NAMES))
-            .replace("__VSTAR__", vstar_html(vstar()))
+            .replace("__SPEED1__", speed_tables[0])
+            .replace("__SPEED2__", speed_tables[1])
             .replace("__BASELINES__", grid_items(vids, "baselines.txt", num))
             .replace("__ENCODERS__", grid_items(vids, "encoders.txt", num))
             .replace("__GALLERY__", gallery_items(vids, num))
