@@ -190,3 +190,58 @@ def build_speed(root: str | Path) -> tuple[pd.DataFrame, dict, dict]:
                  sizes={f"{w}x{h}": int(n) for (w, h), n in df.groupby(["W", "H"]).size().items()},
                  median_sign_px=df.dropna(subset=["sign_px"]).groupby("split")["sign_px"].median().round(1).to_dict())
     return frames, dict(images=images), stats
+
+
+CCT_SPLITS = {"train": "train_annotations.json", "valid": "trans_val_annotations.json", "test": "trans_test_annotations.json"}
+
+
+def build_cct(ann_dir: str | Path, image_folder: str = "eccv_18_all_images_sm") -> tuple[pd.DataFrame, dict, dict]:
+    """Frame table of clips from the CCT-20 benchmark of Caltech Camera Traps (Beery et al., ECCV 2018), its boxes, counts.
+
+    Splits as published: train (10 locations), trans_val as 'valid' and trans_test as 'test' (locations never seen in
+    training). A clip is one sequence (a burst of up to 3 frames) in time order. As for iWildCam, clips whose frames
+    name two species are dropped, clips with no animal at all are dropped, and frames labelled empty inside an animal
+    clip are kept (y_frame 0). Species are numbered 1 to 15 in alphabetical order. The location plays the camera.
+    `hours` is the capture time, used by the visit memory. The human boxes are written like MegaDetector output
+    (confidence 1), for training crops only (docs/cct_protocol.md).
+    """
+    import json
+
+    rows, boxes = [], []
+    for split, name in CCT_SPLITS.items():
+        j = json.load(open(Path(ann_dir) / name))
+        cats = {c["id"]: c["name"] for c in j["categories"]}
+        species = sorted(n for n in cats.values() if n != "empty")
+        by_img = {}
+        for a in j["annotations"]:
+            by_img.setdefault(a["image_id"], []).append(a)
+        for im in j["images"]:
+            anns = by_img.get(im["id"], [])
+            names = {cats[a["category_id"]] for a in anns} - {"empty"}
+            W, H = im["width"], im["height"]
+            dets = [dict(category="1", conf=1.0, bbox=[a["bbox"][0] / W, a["bbox"][1] / H, a["bbox"][2] / W, a["bbox"][3] / H])
+                    for a in anns if "bbox" in a and cats[a["category_id"]] != "empty"]
+            boxes.append(dict(file=f"{image_folder}/{im['file_name']}", detections=dets))
+            y = species.index(next(iter(names))) + 1 if len(names) == 1 else (0 if not names else -1)
+            rows.append((f"{image_folder}/{im['file_name']}", f"{split}-{im['seq_id']}", split, im["location"], im["frame_num"],
+                         y, im["date_captured"]))
+    df = pd.DataFrame(rows, columns=["path", "seq", "split", "location", "frame_num", "y", "time"])
+    per_clip = df[df["y"] != 0].groupby("seq")["y"].agg(lambda s: set(s))
+    one = per_clip[per_clip.apply(len) == 1].apply(lambda s: next(iter(s)))
+    one = one[one > 0]
+    stats = dict(images=len(df), clips_total=int(df["seq"].nunique()), clips_all_empty=int(df["seq"].nunique() - len(per_clip)),
+                 clips_multi_species=int((per_clip.apply(len) > 1).sum() + (per_clip.apply(lambda s: -1 in s)).sum()))
+    df = df[df["seq"].isin(one.index)].assign(y_clip=lambda d: d["seq"].map(one)).sort_values(["split", "seq", "frame_num", "path"])
+    df["frame_idx"] = df.groupby("seq").cumcount()
+    t = pd.to_datetime(df["time"], format="mixed", errors="coerce")
+    frames = pd.DataFrame({
+        "row": np.arange(len(df)), "path": df["path"].values, "clip_id": df["seq"].values, "split": df["split"].values,
+        "camera": df["location"].astype(int).values, "frame_idx": df["frame_idx"].values, "y_frame": df["y"].clip(lower=0).values,
+        "y_clip": df["y_clip"].values, "hours": ((t - pd.Timestamp("2000-01-01")).dt.total_seconds() / 3600).values,
+    })
+    clips = frames.drop_duplicates("clip_id")
+    stats.update(frames=len(frames), clips=int(len(clips)), by_split=clips.groupby("split").size().to_dict(),
+                 frames_by_split=frames.groupby("split").size().to_dict(), locations=frames.groupby("split")["camera"].nunique().to_dict(),
+                 species=species, clips_per_species=clips.groupby(["split", "y_clip"]).size().unstack(0).fillna(0).astype(int).to_dict(),
+                 missing_time=int(frames["hours"].isna().sum()))
+    return frames, dict(images=boxes), stats

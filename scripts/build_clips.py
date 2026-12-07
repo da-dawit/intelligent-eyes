@@ -6,17 +6,19 @@
                                                     (the second DDR attempt, docs/ddr_protocol_2.md)
     python scripts/build_clips.py --dataset speed --root $EYES_DATA/raw/sts --out $EYES_DATA/processed/speed
                                                     (speed limits, docs/speed_protocol.md, also writes boxes.json)
+    python scripts/build_clips.py --dataset cct --root $EYES_DATA/raw/cct20/eccv_18_annotation_files --out $EYES_DATA/processed/cct
+                                                    (CCT-20, docs/cct_protocol.md, also writes boxes.json)
 """
 import argparse
 import json
 from pathlib import Path
 
-from eyes.data import build_ddr, build_iwildcam, build_speed
+from eyes.data import build_cct, build_ddr, build_iwildcam, build_speed
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", choices=["iwildcam", "ddr", "speed"], required=True)
+    ap.add_argument("--dataset", choices=["iwildcam", "ddr", "speed", "cct"], required=True)
     ap.add_argument("--root", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-train-clips", type=int, default=None)
@@ -28,8 +30,8 @@ def main():
     caps = {"train": args.max_train_clips, "test": args.max_test_clips}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    if args.dataset == "speed":
-        frames, boxes, stats = build_speed(args.root)
+    if args.dataset in ("speed", "cct"):
+        frames, boxes, stats = build_speed(args.root) if args.dataset == "speed" else build_cct(args.root)
         (out / "boxes.json").write_text(json.dumps(boxes))
     elif args.dataset == "iwildcam":
         frames, stats = build_iwildcam(args.root, max_clips=caps, seed=args.seed)

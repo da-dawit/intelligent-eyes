@@ -566,7 +566,12 @@ def main():
         h = load_features(hr_dir, len(frames))
         hires = h["g"]
         frames["ok"] &= h["ok"].astype(bool)
-    args.times = clip_times(paths.DATA / "raw" / "iwildcam_v2.0" / "metadata.csv", frames) if args.memory else None
+    if not args.memory:
+        args.times = None
+    elif "hours" in frames:                       # the capture time is in frames.csv (CCT-20)
+        args.times = frames.groupby("clip_id")["hours"].agg(start="min", end="max")
+    else:
+        args.times = clip_times(paths.DATA / "raw" / "iwildcam_v2.0" / "metadata.csv", frames)
     print(f"{args.dataset}/{name}: {len(frames)} frames, {frames['clip_id'].nunique()} clips, "
           f"{(~frames['ok']).sum()} unreadable frames, high-res B1: {'yes' if hires is not None else 'no'}")
     content, tag = None, name
