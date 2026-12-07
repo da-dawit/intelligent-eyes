@@ -37,9 +37,7 @@ ENCODERS = {
     "clipl": EncoderSpec("openai/clip-vit-large-patch14", 14, sharp=True),
     "siglip2so": EncoderSpec("google/siglip2-so400m-patch14-224", 14, sharp=True),
     "dinov2l": EncoderSpec("facebook/dinov2-large", 14, sharp=True),
-    "dinov2g": EncoderSpec("facebook/dinov2-giant", 14, sharp=True),
     "dinov3l": EncoderSpec("facebook/dinov3-vitl16-pretrain-lvd1689m", 16, gated=True, sharp=True, bf16=True),
-    "dinov3h": EncoderSpec("facebook/dinov3-vith16plus-pretrain-lvd1689m", 16, gated=True, sharp=True, bf16=True),
 }
 
 

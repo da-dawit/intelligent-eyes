@@ -29,13 +29,13 @@ from eyes.classifier import fit_temperature, train_probe
 from eyes.controller import Clip, Model, enters, glance_indices, observed_R, run
 from eyes.correlation import class_conditional_residuals, fit_A, fit_rho, frame_correlation, shrink
 from eyes.eig import kl
-from eyes.fit import choose_R, choose_eps, choose_kappa, choose_shrinkage, output_temperature, soften
+from eyes.fit import choose_R, choose_eps, choose_shrinkage, output_temperature, soften
 from eyes.geometry import overlap_correlation
 from eyes.data import clip_times
 from eyes.memory import by_camera, choose_eps_memory, choose_gamma, fit_visit_curve, run_camera
 from eyes.metrics import spearman
 from eyes.pairs import pair_report
-from eyes.predictor import fit_ridge, fit_variance, out_of_fold
+from eyes.predictor import fit_ridge, out_of_fold
 from eyes.views import motion_scores
 
 BUDGETS = (1, 2, 3, 4)
@@ -91,7 +91,7 @@ def crop_gate(rows, feats, probe_c, K):
 
 def realised_kl(clip, model, C):
     """KL(p_new || p) that each candidate look in C would really cause from the glance state,
-    with gating and the reliability scaling of R (the target that EIG predicts)."""
+    with gating (the target that EIG predicts)."""
     K = clip.votes.shape[-1]
     votes = clip.votes.reshape(-1, K)
     S0 = glance_indices(clip.T)
@@ -128,27 +128,11 @@ def choose_vote_shape(held_df, feats, probe_g, probe_c, log_prior, log_pi_crop, 
     return tuple(map(float, best.split(","))), table
 
 
-def where_features(frames, feats):
-    """(N, 9, F) cheap cues for where something is in each crop, from the glance and thumbnails only.
-    Log motion (B4's score), the same relative to the largest motion of the clip and, when cached, the share
-    of the glance's CLS attention (B3's)."""
-    motion, rel = np.zeros((len(frames), 9), np.float32), np.zeros((len(frames), 9), np.float32)
-    for _, idx in frames.groupby("clip_id").indices.items():
-        idx = np.sort(idx)
-        motion[idx] = np.log(motion_scores(feats["thumb"][frames["row"].values[idx]]) + 1e-3)
-        rel[idx] = motion[idx] - motion[idx].max()
-    cues = [motion, rel]
-    if "attn" in feats:
-        cues.append(np.log(feats["attn"][frames["row"].values].astype(np.float32) + 1e-3))
-    return np.stack(cues, axis=2)
-
-
 def predictor_inputs(rows, feats, preview=None, log_beta=0.0):
     """[u_bar_fk ; g_f] for the 9 crops of each frame -> (N * 9, 2D), or (N * 9, 2D + K) with a preview.
 
-    preview: optional (probe_u, log_pi_crop, where). probe_u classifies a crop's preview
-    u_bar_fk (the glance's own tokens over that crop, plus the `where` cues if given, a
-    row-indexed (N_all, 9, F) array) as species or 'empty'. It is trained on the same box labels
+    preview: optional (probe_u, log_pi_crop). probe_u classifies a crop's preview
+    u_bar_fk (the glance's own tokens over that crop) as species or 'empty'. It is trained on the same box labels
     as the crop classifier. Its mixture vote is the look's vote guessed from the glance alone.
     That vote is appended, so the ridge of eq. (2) only has to correct it.
     """
@@ -157,9 +141,8 @@ def predictor_inputs(rows, feats, preview=None, log_beta=0.0):
     parts = [u, g]
     N, D = u.shape[0], u.shape[2]
     if preview is not None:
-        probe_u, log_pi_crop, where = preview
-        x = u if where is None else np.concatenate([u, where[rows]], axis=2)
-        lq = probe_u.log_probs(x.reshape(N * 9, -1)).reshape(N, 9, -1)
+        probe_u, log_pi_crop = preview
+        lq = probe_u.log_probs(u.reshape(N * 9, -1)).reshape(N, 9, -1)
         parts.append(mixture_votes(lq, log_pi_crop, log_beta).astype(np.float32))
     return np.concatenate(parts, axis=2).reshape(N * 9, -1)
 
@@ -167,11 +150,9 @@ def predictor_inputs(rows, feats, preview=None, log_beta=0.0):
 def animal_branch(rows, feats, preview, shape, probe_w=None):
     """P(crop shows the animal) (N, 9) and the vote it would give if it does (N, 9, K), both from
     the glance preview and shaped like the real crop votes (eig_mix). probe_w is an optional binary
-    'is the animal in this crop?' classifier on u_bar (and the `where` cues if given). When given, it is
-    used for P(animal)."""
-    probe_u, log_pi_crop, where = preview
-    u = feats["ubar"][rows].astype(np.float32)
-    x = u if where is None else np.concatenate([u, where[rows]], axis=2)
+    'is the animal in this crop?' classifier on u_bar. When given, it is used for P(animal)."""
+    probe_u, log_pi_crop = preview
+    x = feats["ubar"][rows].astype(np.float32)
     N, K = len(rows), len(log_pi_crop)
     lq = probe_u.log_probs(x.reshape(N * 9, -1)).reshape(N, 9, K + 1)
     p_species = np.clip(1.0 - np.exp(lq[..., K]), 1e-6, 1.0)
@@ -193,15 +174,12 @@ def visit_pairs(df, times):
     return (c["y_clip"] == g["y_clip"].shift()).values[ok], (c["start"] - g["end"].shift()).clip(lower=0).values[ok]
 
 
-def build_clips(df, votes, mu, thumbs, attn=None, branch=None, gate=None, q_empty=None, sigma2_crop=None, times=None,
-                vote_empty=None):
+def build_clips(df, votes, mu, thumbs, attn=None, branch=None, gate=None, times=None, vote_empty=None):
     """Group consecutive frame rows of `df` (positional, aligned with the arrays) into Clips.
 
     look_scores: 'motion' (B4) from thumbnails; 'attention' (B3) when the cache has it.
     branch: optional (p_animal, mu_animal) arrays for the eig_mix rule.
     gate: optional (N, 9) bool for gated fusion.
-    q_empty: optional (N, 9) q(empty | crop), for the reliability scaling of R.
-    sigma2_crop: optional (N, 9) per-crop prediction error variance of eq. (2).
     times: optional frame indexed by clip_id with start and end in hours, for the visit memory.
     """
     clips = []
@@ -215,9 +193,7 @@ def build_clips(df, votes, mu, thumbs, attn=None, branch=None, gate=None, q_empt
                           look_scores=scores,
                           p_animal=None if branch is None else branch[0][idx],
                           mu_animal=None if branch is None else branch[1][idx],
-                          gate=None if gate is None else gate[idx],
-                          q_empty=None if q_empty is None else q_empty[idx],
-                          sigma2_crop=None if sigma2_crop is None else sigma2_crop[idx], vote_empty=vote_empty,
+                          gate=None if gate is None else gate[idx], vote_empty=vote_empty,
                           **({} if times is None else dict(start=float(times.at[cid, "start"]), end=float(times.at[cid, "end"])))))
     return clips
 
@@ -234,10 +210,6 @@ def crop_training_labels(df, content, K):
 
 def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     t0 = time.time()
-    where_by_row = None
-    if args.predictor == "preview_where":
-        where_by_row = np.zeros((int(frames["row"].max()) + 1, 9, 3 if "attn" in feats else 2), np.float32)
-        where_by_row[frames["row"].values] = where_features(frames, feats)
     rng = np.random.default_rng(seed)
     ok_clip = frames.groupby("clip_id")["ok"].transform("all")
     frames = frames[ok_clip].reset_index(drop=True)
@@ -312,58 +284,48 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     acc_g = float(np.mean(probe_g.logits(feats["g"][hr]).argmax(1) == hy))
     acc_c = float(np.mean(lc_h[ok_c].argmax(1) == yh_c[ok_c]))
 
-    # gated fusion, where a look enters eq. (1) only if its crop shows the animal
-    # soft fusion keeps every look in eq. (1) and lets R weight each crop by its reliability.
-    # R itself (A, rho, lam, tau) is still fitted on the looks that show the animal.
-    gate_h, gate_fit_h, q_h = None, None, None
-    if args.fusion in ("gated", "soft"):
+    # gated fusion, where a look enters eq. (1) only if its crop shows the animal.
+    # R itself (A, rho, lam, tau) is then fitted on the looks that show the animal.
+    gate_h = None
+    if args.fusion == "gated":
         if content is None:
-            raise SystemExit("--fusion gated/soft needs --crop-labels boxes")
-        q_h = crop_q_empty(hr, feats, probe_c, K)
-        gate_fit_h = q_h < 0.5
-        gate_h = gate_fit_h if args.fusion == "gated" else None
-    use_kappa = args.fusion == "soft" or args.reliability == "fit"
+            raise SystemExit("--fusion gated needs --crop-labels boxes")
+        gate_h = crop_gate(hr, feats, probe_c, K)
 
     # votes and the look predictor (eq. 2) on held-out
     shape, shape_table = (0.0, 1.0), {}
     if content is not None and args.vote_shape == "fit":
         shape, shape_table = choose_vote_shape(held_df, feats, probe_g, probe_c, log_prior, log_pi_crop, seed,
-                                               gate=gate_fit_h)
+                                               gate=gate_h)
     votes_h = votes_for(hr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta)
     preview = None
-    if args.predictor in ("preview", "preview_where"):
+    if args.predictor == "preview":
         if content is None:
             raise SystemExit("--predictor preview needs --crop-labels boxes")
-        where = where_by_row if args.predictor == "preview_where" else None
 
         def preview_x(rows):
-            u = feats["ubar"][rows].astype(np.float32)
-            return (u if where is None else np.concatenate([u, where[rows]], axis=2)).reshape(len(rows) * 9, -1)
+            return feats["ubar"][rows].astype(np.float32).reshape(len(rows) * 9, -1)
 
         probe_u = train_probe(preview_x(fit_df["row"].values)[use], yc[use], K + 1, seed=seed, weight_decay=args.probe_wd, epochs=args.probe_epochs,
                               weights=None if crop_w is None else crop_w[use])
         lu_h = probe_u.logits(preview_x(hr))
         probe_u.temperature = fit_temperature(lu_h[ok_c], yh_c[ok_c])
-        preview = (probe_u, log_pi_crop, where)
+        preview = (probe_u, log_pi_crop)
     Xh = predictor_inputs(hr, feats, preview, log_beta)
     Yh = votes_h[:, 1:].reshape(-1, K)
     groups = np.repeat(held_df["camera"].values, 9)
     pred = fit_ridge(Xh, Yh, groups, seed=seed)
     mu_h = np.zeros_like(votes_h)
     mu_h[:, 1:] = out_of_fold(Xh, Yh, groups, pred.lam, seed=seed).reshape(len(hr), 9, K)
-    varp, s2_h = None, None
-    if args.pred_var == "het":                         # a prediction error variance for each crop
-        varp, s2_h = fit_variance(Xh, Yh - mu_h[:, 1:].reshape(-1, K), groups, seed=seed)
-        s2_h = s2_h.reshape(len(hr), 9)
 
     # repetition R = T_rho (x) A_lam on held-out (eq. 1)
-    mask_h = gate_mask(gate_fit_h)
+    mask_h = gate_mask(gate_h)
     resid = class_conditional_residuals(votes_h, hy, K, mask_h)
     A_fit = fit_A(resid, mask_h)
     rho, c_hat = fit_rho(resid, held_df["clip_id"].values, held_df["frame_idx"].values, mask=mask_h)
 
     probe_w = None                       # 'is the animal in this crop?' from the glance (gated runs)
-    if preview is not None and args.fusion in ("gated", "soft"):
+    if preview is not None and args.fusion == "gated":
         lab = content[fit_df["row"].values].reshape(-1)
         okw = np.flatnonzero(lab >= 0)
         if len(okw) > args.max_crop_rows:
@@ -376,20 +338,13 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     held_df = held_df.reset_index(drop=True)
     branch_h = animal_branch(hr, feats, preview, shape, probe_w) if preview is not None else None
     held_clips = build_clips(held_df, votes_h, mu_h, feats["thumb"][hr], feats["attn"][hr] if "attn" in feats else None,
-                             branch=branch_h, gate=gate_h,
-                             q_empty=q_h, sigma2_crop=s2_h, times=args.times, vote_empty=vote_empty)
-    r_clips = held_clips if args.fusion != "soft" else build_clips(held_df, votes_h, mu_h, feats["thumb"][hr],
-                                                                    branch=branch_h, gate=gate_fit_h)
-    lam, nll_table = choose_shrinkage(r_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
-    lam_ov, nll_ov = choose_shrinkage(r_clips, overlap_correlation(), rho, log_prior, pred.sigma2, seed=seed)
+                             branch=branch_h, gate=gate_h, times=args.times, vote_empty=vote_empty)
+    lam, nll_table = choose_shrinkage(held_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
+    lam_ov, nll_ov = choose_shrinkage(held_clips, overlap_correlation(), rho, log_prior, pred.sigma2, seed=seed)
     tau, tau_table = 0.0, {}
     if args.crop_effect == "fit":                      # shared crop error, fitted with lam
-        lam, tau, tau_table = choose_R(r_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
+        lam, tau, tau_table = choose_R(held_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
     model = Model(shrink(A_fit, lam), rho, log_prior, pred.sigma2, tau=tau)
-    kappa, kappa_table = 0.0, {}
-    if use_kappa:                                      # how fast an unreliable crop's weight falls (extra_noise)
-        kappa, kappa_table = choose_kappa(held_clips, model, seed=seed)
-        model.kappa = kappa
     models = {"R": model, "I": Model.independent(log_prior, pred.sigma2),
               "overlap": Model(shrink(overlap_correlation(), lam_ov), rho, log_prior, pred.sigma2)}
     eps, eps_table = choose_eps(held_clips, model, budget=max(BUDGETS), seed=seed)
@@ -415,7 +370,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
                            held_df["frame_idx"].values)
         acc_h = float(np.mean(probe_h.logits(hires[hr]).argmax(1) == hy))
     print(f"  seed {seed}: fitted in {time.time() - t0:.0f}s  K={K} rho={rho:.3f} lam={lam} "
-          f"sigma2={pred.sigma2:.3f} eps={eps} kappa={kappa} T_g={probe_g.temperature:.2f} T_c={probe_c.temperature:.2f}", flush=True)
+          f"sigma2={pred.sigma2:.3f} eps={eps} T_g={probe_g.temperature:.2f} T_c={probe_c.temperature:.2f}", flush=True)
 
     # test clips
     tr = test_df["row"].values
@@ -423,13 +378,11 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     mu_t = np.zeros_like(votes_t)
     Xt = predictor_inputs(tr, feats, preview, log_beta)
     mu_t[:, 1:] = pred.predict(Xt).reshape(len(tr), 9, K)
-    s2_t = varp.predict(Xt).reshape(len(tr), 9) if varp is not None else None
     test_df = test_df.reset_index(drop=True)
     branch_t = animal_branch(tr, feats, preview, shape, probe_w) if preview is not None else None
-    q_t = crop_q_empty(tr, feats, probe_c, K) if q_h is not None else None
-    gate_t = q_t < 0.5 if gate_h is not None else None
+    gate_t = crop_gate(tr, feats, probe_c, K) if gate_h is not None else None
     clips = build_clips(test_df, votes_t, mu_t, feats["thumb"][tr], feats["attn"][tr] if "attn" in feats else None,
-                        branch=branch_t, gate=gate_t, q_empty=q_t, sigma2_crop=s2_t, times=args.times, vote_empty=vote_empty)
+                        branch=branch_t, gate=gate_t, times=args.times, vote_empty=vote_empty)
     if args.dump:                       # save the fitted model and some test clips (for videos), skip the methods
         keep = set(args.dump_clips.split(",")) if args.dump_clips else None
         with open(args.dump, "wb") as fh:
@@ -453,7 +406,6 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     if preview is not None:
         methods += [(f"eyesmix_b{b}", "eig_mix", b, "R", 0.0, 1) for b in BUDGETS]
         methods += [("eyesmix_stop", "eig_mix", max(BUDGETS), "R", eps_mix, 1)]
-        methods += [(f"eyesmixpair_b{b}", "eig_mix_pair", b, "R", 0.0, 1) for b in BUDGETS if b >= 2]
     if args.quick:                        # the methods needed to compare variants on dev cameras
         keep = {"glance", "all9", "motion_b2", "attention_b2", "random_b2", "eyes_b2"}
         methods = [(n, r, b, mk, e, 3 if n == "random_b2" else d) for n, r, b, mk, e, d in methods
@@ -549,9 +501,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
                rho=rho, rho_lag_corr=list(map(float, c_hat)), A_fit=A_fit.round(4).tolist(),
                shrink_lambda=lam, shrink_nll=nll_table, overlap_shrink_lambda=lam_ov, overlap_shrink_nll=nll_ov,
                eps=eps, eps_table={str(k): v for k, v in eps_table.items()}, seconds=time.time() - t0)
-    fit.update(vote_shape=dict(eps=shape[0], gain=shape[1]), vote_shape_nll=shape_table, tau=tau, tau_nll=tau_table,
-               kappa=kappa, kappa_nll={str(k): v for k, v in kappa_table.items()}, pred_var=args.pred_var,
-               variance_scale=None if varp is None else varp.scale, dev=bool(args.dev),
+    fit.update(vote_shape=dict(eps=shape[0], gain=shape[1]), vote_shape_nll=shape_table, tau=tau, tau_nll=tau_table, dev=bool(args.dev),
                visit_curve=None if curve is None else vars(curve), gamma=gamma, gamma_nll={str(k): v for k, v in gamma_table.items()},
                eps_memory=eps_mem, output_temperatures=temps)
     if hires is not None:
@@ -578,13 +528,8 @@ def main():
     ap.add_argument("--dump-clips", default="", help="comma-separated clip ids to save with --dump (default: all)")
     ap.add_argument("--crop-effect", choices=["none", "fit"], default="none",
                     help="fit: add an error shared by all crop votes of a clip to R (tau, fitted with lam)")
-    ap.add_argument("--fusion", choices=["all", "gated", "soft"], default="all",
-                    help="gated: a look enters eq. (1) only if its own crop classifier says it shows the animal. "
-                         "soft: every look enters, and R scales each crop's error variance by its odds of background")
-    ap.add_argument("--reliability", choices=["none", "fit"], default="none",
-                    help="fit: with gated fusion, also scale each entering crop's error variance (kappa, held-out)")
-    ap.add_argument("--pred-var", choices=["const", "het"], default="const",
-                    help="het: fit a prediction error variance of eq. (2) for each crop instead of one sigma2")
+    ap.add_argument("--fusion", choices=["all", "gated"], default="all",
+                    help="gated: a look enters eq. (1) only if its own crop classifier says it shows the animal")
     ap.add_argument("--probe-wd", type=float, default=1e-4, help="weight decay of every linear head")
     ap.add_argument("--probe-epochs", type=int, default=25, help="training epochs of every linear head")
     ap.add_argument("--balance", type=float, default=0.0,
@@ -601,9 +546,8 @@ def main():
     ap.add_argument("--quick", action="store_true", help="only the methods needed to compare variants")
     ap.add_argument("--vote-shape", choices=["fit", "none"], default="fit",
                     help="with --crop-labels boxes: fit the prior softening and gain of crop votes on held-out")
-    ap.add_argument("--predictor", choices=["ridge", "preview", "preview_where"], default="ridge",
-                    help="preview: add the glance-preview classifier's guess of the vote to eq. (2). "
-                         "preview_where: the preview classifier also sees motion and attention cues")
+    ap.add_argument("--predictor", choices=["ridge", "preview"], default="ridge",
+                    help="preview: add the glance-preview classifier's guess of the vote to eq. (2)")
     ap.add_argument("--md", default=str(paths.DATA / "raw" / "iwildcam_mdv4" / "iwildcam2022_mdv4_detections.json"))
     args = ap.parse_args()
 
@@ -631,10 +575,8 @@ def main():
             content = crop_labels(frames, load_detections(args.md))
         else:
             content, args.masked = lesion_labels(frames, args.masks)
-        tag = (f"{name}-{args.crop_labels}" + {"ridge": "", "preview": "-preview", "preview_where": "-where"}[args.predictor]
-               + ("-shaped" if args.vote_shape == "fit" else "") + ("-gated" if args.fusion == "gated" else "") + ("-tau" if args.crop_effect == "fit" else "")
-               + ("-soft" if args.fusion == "soft" else "") + ("-rel" if args.reliability == "fit" and args.fusion != "soft" else "")
-               + ("-het" if args.pred_var == "het" else ""))
+        tag = (f"{name}-{args.crop_labels}" + ("-preview" if args.predictor == "preview" else "")
+               + ("-shaped" if args.vote_shape == "fit" else "") + ("-gated" if args.fusion == "gated" else "") + ("-tau" if args.crop_effect == "fit" else ""))
         print(f"crop labels from {args.crop_labels}: {np.mean(content == 1):.1%} animal or lesion, {np.mean(content == 0):.1%} empty, "
               f"{np.mean(content == -1):.1%} unusable")
     tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-ep{args.probe_epochs}" if args.probe_epochs != 25 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "") + ("-cal" if args.calibrate else "")

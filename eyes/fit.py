@@ -31,18 +31,6 @@ def fused_nll(clips: list[Clip], model: Model, n_random: int = 2, seed: int = 0)
     return total / len(clips)
 
 
-def choose_kappa(clips: list[Clip], model: Model, kappas=(0.0, 1.0, 3.0, 10.0, 30.0, 100.0, 300.0, 1000.0, 3000.0, 10000.0), seed: int = 0):
-    """Pick kappa (how fast a crop's error variance grows with q(empty)/(1 - q(empty))) by held-out NLL.
-
-    Returns (kappa, {kappa: nll}).
-    """
-    nll = {}
-    for kappa in kappas:
-        m = Model(model.A, model.rho, model.log_prior, model.sigma2, model.ridge, tau=model.tau, kappa=kappa)
-        nll[kappa] = fused_nll(clips, m, seed=seed)
-    return min(nll, key=nll.get), nll
-
-
 def choose_shrinkage(clips: list[Clip], A: np.ndarray, rho: float, log_prior: np.ndarray, sigma2: float,
                      lambdas=(0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0), seed: int = 0):
     """Pick lam for A_lam = (1 - lam) A + lam I by held-out NLL. Returns (lam, {lam: nll})."""
