@@ -313,7 +313,10 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         preview = (probe_u, log_pi_crop)
     Xh = predictor_inputs(hr, feats, preview, log_beta)
     Yh = votes_h[:, 1:].reshape(-1, K)
-    groups = np.repeat(held_df["camera"].values, 9)
+    # cross-validation groups of eq. (2): cameras, or clips when the scalars come from fewer than 5 cameras
+    # (the one trans_val location of CCT-20). Every frame of a clip stays in one fold either way.
+    unit = "camera" if held_df["camera"].nunique() >= 5 else "clip_id"
+    groups = np.repeat(held_df[unit].values, 9)
     pred = fit_ridge(Xh, Yh, groups, seed=seed)
     mu_h = np.zeros_like(votes_h)
     mu_h[:, 1:] = out_of_fold(Xh, Yh, groups, pred.lam, seed=seed).reshape(len(hr), 9, K)

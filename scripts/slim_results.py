@@ -2,6 +2,7 @@
 
     python scripts/slim_results.py            the iWildCam runs
     python scripts/slim_results.py speed      the speed-limit test runs (every draw kept, with the looks)
+    python scripts/slim_results.py cct        the CCT-20 test runs (every draw kept, with the looks)
 
 The full outputs (results/**/clips.csv.gz, 226 MB for the final runs) stay out of git. For every final iWildCam
 run and the midpoint runs the main table compares with, this writes clips_slim.csv.gz next to them. It keeps the
@@ -39,22 +40,28 @@ SPEED_METHODS = ["glance", "eyes_b2", "eyesmix_b2", "eyesmix_stop", "random_b2",
 SPEED_COLS = ["method", "draw", "clip_id", "camera", "label", "correct", "passes", "looks"]
 
 
-def speed():
-    """The methods and columns scripts/summarize_speed.py reads. Draws are kept, because it counts where each look lands."""
+CCT_METHODS = [m + x for m in ("glance", "random_b2", "motion_b2", "attention_b2", "eyesmix_b2", "eyesmix_stop", "all9") for x in ("", "_mem")]
+CCT_METHODS += ["eyes_b2", "best_pair", "hires"]
+
+
+def speed(root=SPEED, methods=SPEED_METHODS, cols=SPEED_COLS):
+    """The methods and columns scripts/summarize_speed.py (or summarize_cct.py) reads. Draws are kept, because it counts where each look lands."""
     total = 0
-    for f in sorted(SPEED.glob("*/seed*/clips.csv.gz")):
+    for f in sorted(root.glob("*/seed*/clips.csv.gz")):
         if f.parent.parent.name.endswith("-dev"):
             continue
         dst = f.with_name("clips_slim.csv.gz")
         df = pd.read_csv(f)
-        df[df.method.isin(SPEED_METHODS)][SPEED_COLS].to_csv(dst, index=False, compression={"method": "gzip", "mtime": 0})
+        df[df.method.isin(methods)][cols].to_csv(dst, index=False, compression={"method": "gzip", "mtime": 0})
         total += dst.stat().st_size
-    print(f"speed: total {total / 1e6:.1f} MB")
+    print(f"{root.name}: total {total / 1e6:.1f} MB")
 
 
 def main():
     if sys.argv[1:] == ["speed"]:
         return speed()
+    if sys.argv[1:] == ["cct"]:
+        return speed(RES / "final" / "cct", CCT_METHODS, SPEED_COLS[:4] + ["T"] + SPEED_COLS[4:])
     runs = sorted(d for d in FINAL.iterdir() if d.is_dir()) + MIDPOINT
     total = 0
     for run in runs:
