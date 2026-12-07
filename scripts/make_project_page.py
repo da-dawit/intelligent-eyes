@@ -198,6 +198,13 @@ def speed():
     return {h: md_table(text, h) for h in heads}
 
 
+def cct():
+    """The CCT-20 tables of results/final/cct/cct.md (scripts/summarize_cct.py), by first header."""
+    text = (FINAL_ROOT / "cct" / "cct.md").read_text()
+    heads = ("method", "difference, accuracy", "looks chosen by", "difference, accuracy without memory", "looks that find the animal")
+    return {h: md_table(text, h) for h in heads}
+
+
 def synthetic():
     """Looks budget, shrinkage sweep and All-9 from results/synthetic/summary.md (scripts/synthetic_study.py)."""
     text = (paths.RESULTS / "synthetic" / "summary.md").read_text()
@@ -508,6 +515,38 @@ def speed_html(t):
     return table(first), table(second)
 
 
+def cct_html(t):
+    """Tables 10 and 11: CCT-20. Same cells as the speed tables, and 'no memory / memory' in the looks table."""
+    names = [n for _, n in ENCODERS]
+    head = "<tr><th></th>" + "".join(f"<th>{n}</th>" for n in names) + "</tr>"
+
+    def acc_cell(c):
+        m = re.match(r"([\d.]+) / ([\d.]+)(?: \((\d+) ms\))?", c)
+        if not m:
+            return "<td>&ndash;</td>"
+        ms = f", {m.group(3)}&nbsp;ms" if m.group(3) else ""
+        return f"<td>{m.group(1)}<span>bal. {m.group(2)}{ms}</span></td>"
+
+    def mem_cell(c):
+        m = re.match(r"([\d.]+)(?: / ([\d.]+))?", c)
+        if not m:
+            return "<td>&ndash;</td>"
+        return f"<td>{m.group(1)}" + (f"<span>memory {m.group(2)}</span>" if m.group(2) else "") + "</td>"
+
+    def diff_cell(c):
+        return f"<td>{c.split(' [')[0]}<span>[{c.split(' [')[1]}</span></td>" if " [" in c else "<td>&ndash;</td>"
+
+    def rows_html(rows, labels, cell):
+        by = {r[0]: r for r in rows}
+        return [f"<tr><td>{lab}</td>{''.join(cell(c) for c in by[k][1:])}</tr>" for k, lab in labels.items() if k in by]
+
+    first = rows_html(t["method"], CCT_ROWS, acc_cell) + rows_html(t["difference, accuracy"], CCT_DIFFS, diff_cell)
+    second = (rows_html(t["looks chosen by"], CCT_LOOKS, mem_cell) + rows_html(t["difference, accuracy without memory"], CCT_LOOK_DIFFS, diff_cell)
+              + [f"<tr><td>{CCT_FIND[r[0]]}</td>" + "".join(f"<td>{c}</td>" for c in r[1:]) + "</tr>" for r in t["looks that find the animal"] if r[0] in CCT_FIND])
+    table = lambda body: f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
+    return table(first), table(second)
+
+
 def video_rows(video_dir, name):
     """Rows of a tab-separated list written by make_videos.py. The page shows the videos in this order."""
     path = video_dir / name
@@ -684,6 +723,25 @@ SPEED_LOOKS = {"2 random looks (10 draws)": "2 random looks", "2 looks by attent
 SPEED_LOOK_DIFFS = {"EIG minus random": "EIG minus random (points)", "EIG minus attention": "EIG minus attention (points)",
                     "best pair minus EIG (how far from the best)": "Best pair minus EIG (points)"}
 SPEED_FIND = {"2 random looks": "A random look finds the sign (%)", "2 looks by EIG": "A look by EIG finds the sign (%)"}
+CCT_ROWS = {"vanilla: glance only, heads of the proposal": "Vanilla: glance only",
+            "as proposed: 2 looks by EIG, small encoder": "Method as proposed, 2 looks",
+            "midpoint method": "Midpoint method, 2 looks",
+            "glance only, heads of the final method": "Glance only, final heads, eq. (1)",
+            "plain glance: the same heads, frames averaged, no prior division (added)": "Plain glance: final heads, frames averaged&dagger;",
+            "**final method** without memory": "<b>Final method, 2 looks</b>",
+            "**final method** with visit memory": "Final method with visit memory",
+            "the large encoder on every frame": "Large encoder on every frame",
+            "every frame at 448 px, small encoder (B1, time not measured)": "Every frame at 448&nbsp;px (B1)"}
+CCT_DIFFS = {"final minus vanilla": "Final minus vanilla (points)",
+             "final minus the glance with the same heads (prediction: >= 2)": "Final minus glance, same heads (points)",
+             "final minus the plain glance (added)": "Final minus plain glance&dagger; (points)",
+             "final minus the large encoder on every frame": "Final minus large encoder (points)"}
+CCT_LOOKS = {"glance only": "Glance only (eq. 1)", "2 random looks": "2 random looks", "2 looks by motion": "2 looks by motion (B2)",
+             "2 looks by attention": "2 looks by attention (B3)", "2 looks by EIG": "<b>2 looks by EIG</b>",
+             "every crop": "Every crop", "best pair of looks (knows the label, a ceiling)": "Best pair of looks*"}
+CCT_LOOK_DIFFS = {"EIG minus random (prediction: >= 1)": "EIG minus random (points)",
+                  "best pair minus EIG (how far from the best)": "Best pair minus EIG (points)"}
+CCT_FIND = {"2 random looks": "A random look finds the animal (%)", "2 looks by EIG": "A look by EIG finds the animal (%)"}
 DDR_NAMES = {"glance only": "Glance only", "2 random looks": "2 random looks", "2 looks by attention": "2 looks by attention (B3)",
              "2 looks by EIG": "2 looks by EIG", "EIG decides how many": "EIG decides how many", "every crop": "Every crop",
              "whole photo at 2x": "Whole photo at 448 px (B1)", "whole photo at 448 px, small encoder": "Whole photo at 448 px (B1)",
@@ -708,6 +766,7 @@ def main():
     hits, hist, syn = look_hits(frames), history(), synthetic()
     first, second = ddr()
     speed_tables = speed_html(speed())
+    cct_tables = cct_html(cct())
     fig_curves(data, out / "static" / "images" / "curves.png")
     fig_diagnosis(hits, out / "static" / "images" / "diagnosis.png")
     fig_synthetic(syn, out / "static" / "images" / "synthetic.png")
@@ -731,6 +790,8 @@ def main():
             .replace("__DDR2__", ddr_html(second, DDR_NAMES))
             .replace("__SPEED1__", speed_tables[0])
             .replace("__SPEED2__", speed_tables[1])
+            .replace("__CCT1__", cct_tables[0])
+            .replace("__CCT2__", cct_tables[1])
             .replace("__BASELINES__", grid_items(vids, "baselines.txt", num))
             .replace("__ENCODERS__", grid_items(vids, "encoders.txt", num))
             .replace("__GALLERY__", gallery_items(vids, num))

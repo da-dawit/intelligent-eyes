@@ -41,7 +41,7 @@ SPEED_COLS = ["method", "draw", "clip_id", "camera", "label", "correct", "passes
 
 
 CCT_METHODS = [m + x for m in ("glance", "random_b2", "motion_b2", "attention_b2", "eyesmix_b2", "eyesmix_stop", "all9") for x in ("", "_mem")]
-CCT_METHODS += ["eyes_b2", "best_pair", "hires"]
+CCT_METHODS += ["eyes_b2", "best_pair", "hires", "glance_plain"]
 
 
 def speed(root=SPEED, methods=SPEED_METHODS, cols=SPEED_COLS):
@@ -57,11 +57,40 @@ def speed(root=SPEED, methods=SPEED_METHODS, cols=SPEED_COLS):
     print(f"{root.name}: total {total / 1e6:.1f} MB")
 
 
+CCT_LOOKS = ["random_b2", "motion_b2", "attention_b2", "eyesmix_b2"]        # where summarize_cct.py counts the looks
+
+
+def cct(root=RES / "final" / "cct"):
+    """Like speed(), but each run keeps only what scripts/summarize_cct.py reads from it, and the looks only where it counts them."""
+    total, cols = 0, SPEED_COLS[:4] + ["T"] + SPEED_COLS[4:]
+    for f in sorted(root.glob("*/seed*/clips.csv.gz")):
+        run = f.parent.parent.name
+        if run.endswith("-dev"):
+            continue
+        if run.startswith("plain_glance-"):
+            methods = ["glance_plain"]
+        elif "_" in run.split("-")[0]:                                     # final: small glance, large looks
+            methods = CCT_METHODS
+        elif run.endswith("-mem-bal1-cal-val"):                            # the large encoder on every frame
+            methods = ["glance", "glance_mem"]
+        elif run.endswith("-tau-val"):                                     # midpoint
+            methods = ["eyesmix_b2"]
+        else:                                                              # as proposed (and vanilla)
+            methods = ["glance", "eyes_b2"]
+        df = pd.read_csv(f, low_memory=False)
+        df = df[df.method.isin(methods)][cols].copy()
+        df["looks"] = df["looks"].astype(object).where(df.method.isin(CCT_LOOKS), "")
+        dst = f.with_name("clips_slim.csv.gz")
+        df.to_csv(dst, index=False, compression={"method": "gzip", "mtime": 0})
+        total += dst.stat().st_size
+    print(f"{root.name}: total {total / 1e6:.1f} MB")
+
+
 def main():
     if sys.argv[1:] == ["speed"]:
         return speed()
     if sys.argv[1:] == ["cct"]:
-        return speed(RES / "final" / "cct", CCT_METHODS, SPEED_COLS[:4] + ["T"] + SPEED_COLS[4:])
+        return cct()
     runs = sorted(d for d in FINAL.iterdir() if d.is_dir()) + MIDPOINT
     total = 0
     for run in runs:

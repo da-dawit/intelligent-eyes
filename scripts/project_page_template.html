@@ -82,7 +82,9 @@
           midpoint method, at __RATIO__ times the encoder time of the glance. On DDR retina photos the looks do not
           help, also not when they are cut from the original photos, and I explain why I think that is. On the
           speed-limit benchmark of the attention-sampling papers the looks find the sign, but at 2&times; they cannot
-          read it, and 747 training photos are too few for the heads.</p>
+          read it, and 747 training photos are too few for the heads. On Caltech Camera Traps the looks still find
+          the animal, but the method falls below a plain glance, because eq. (1) divides by the training prior once per
+          vote and the new places have a different mix of species.</p>
         </div>
       </div>
     </div>
@@ -243,6 +245,7 @@
       <a class="tag is-medium is-light" href="#synthetic">Synthetic clips</a>
       <a class="tag is-medium is-light" href="#ddr">DDR retina photos</a>
       <a class="tag is-medium is-light" href="#speed">Speed limits</a>
+      <a class="tag is-medium is-light" href="#cct">Caltech Camera Traps</a>
     </div>
 
     <h3 class="title is-4" id="iwildcam">iWildCam test cameras</h3>
@@ -430,6 +433,44 @@
     and fusion. *The best pair knows the label, so it is a ceiling and not a method. The last two rows count the sign
     photos where a taken look holds at least half of the sign (from the test boxes, only to describe what happened).</p>
     <div class="table-container">__SPEED2__</div>
+
+    <h3 class="title is-4" id="cct">Caltech Camera Traps: the looks find the animal, but eq. (1) breaks on new places</h3>
+    <div class="content has-text-justified">
+      <p>The fourth test is CCT-20 (Beery, Van Horn and Perona, 2018), camera-trap photos from 20 locations in the
+      American Southwest, split by other people to measure how well a model carries over to new places. After the first
+      three tests it looked like a good fit: one animal per clip, boxes on the training photos, animals larger than on
+      iWildCam, and 5,522 training clips. I committed the setup and a prediction before any photo was encoded
+      (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/cct_protocol.md">protocol</a>): the final
+      method beats its own glance by at least 2 points and two random looks by at least 1, for at least 3 of the 4
+      encoder families. The scalars are fitted on the official validation location, and the test has 8,255 clips from
+      9 new locations.</p>
+      <p>The prediction fails. It holds for DINOv2 and DINOv3 and not for CLIP and SigLIP&nbsp;2 (Table 10). The glance
+      it is measured against is also broken. A check on the validation location showed it far below its own head, so
+      before seeing any test number I added a plain glance: the same head, with its log probabilities averaged over
+      the frames of a clip. The final method is 5.5 to 16.3 points below that plain glance for all four encoders. It
+      is also 4.9 to 19.1 points below the large encoder on every frame (clearly so for DINOv2 and CLIP), and visit
+      memory costs it another 12 to 13 points.</p>
+      <p>The looks are not the problem. EIG's two looks hold the animal in 85 to 88% of the clips with a box, random
+      looks in 49% (Table 11), and the best pair of looks is 5 to 16 points above the plain glance. The fusion is.
+      Eq. (1) adds the votes log&nbsp;q&nbsp;&minus;&nbsp;log&nbsp;&pi;, so the training prior is divided out once per
+      vote. On iWildCam the glance heads stayed sharp on new cameras (temperatures of 1.2 to 1.3) and outvoted it. Here
+      the mix of species changes a lot between locations, the heads come out nearly flat on the new location
+      (temperatures of 3 to 6), and badger and fox are 0.02 to 0.04% of the training prior. A flat vote then favours
+      badger over bobcat by about 5 nats per frame, and more votes make it worse. Every crop gets 18 to 28%, and with
+      memory the DINOv2 glance names badger on two thirds of the test clips. So this test adds a condition to the ones
+      the other tests found: the votes have to be calibrated for the prior they divide by. Estimating the mix of
+      species at a new location from its unlabelled clips is what I would try next.</p>
+    </div>
+    <p class="caption"><b>Table 10.</b> CCT-20, the 8,255 test clips of 9 new locations, clip accuracy (%) with balanced
+    accuracy (the mean of the per-species accuracies) and encoder time per clip on my laptop under it, mean of 3 seeds.
+    Differences with 95% intervals over the 9 locations, so they are wide. &dagger;Added after the check on the
+    validation location and before any test number, not in the protocol.</p>
+    <div class="table-container">__CCT1__</div>
+    <p class="caption"><b>Table 11.</b> CCT-20, how the two looks of the final method are chosen, with the same heads
+    and fusion, without visit memory (with memory under it). *The best pair knows the label, so it is a ceiling and not
+    a method. The last two rows count the clips with a box where a taken look holds at least half of the animal (from
+    the test boxes, only to describe what happened).</p>
+    <div class="table-container">__CCT2__</div>
   </div>
 </section>
 
@@ -462,7 +503,8 @@
 .venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
 .venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
 # full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,
-# speed limits: build_clips --dataset speed -&gt; cache_features -&gt; scripts/speed.sh test (README.md)</code></pre>
+# speed limits: build_clips --dataset speed -&gt; cache_features -&gt; scripts/speed.sh test (README.md)
+# Caltech Camera Traps: build_clips --dataset cct -&gt; cache_features -&gt; scripts/cct.sh test (README.md)</code></pre>
   </div>
 </section>
 

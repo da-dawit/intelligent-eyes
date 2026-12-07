@@ -30,8 +30,8 @@ the glance with two looks 49 to 63 ms. Running the large model on every frame in
 less accurate (DINOv2 and DINOv3, added after the test run). Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
 glance, in two attempts. On the validation photos one head that reads the crops together does beat the
-glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
-[results/final/ddr2/test.md](results/final/ddr2/test.md) and [results/final/speed/speed.md](results/final/speed/speed.md).
+glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the looks find the animal in 85 to 88% of the clips, but my prediction fails (met for 2 of 4 encoders) and the final method is 5 to 16 points below a plain glance that averages its frames. Eq. (1) divides by the training prior once per vote, and the new locations have a different mix of species, so the votes pile onto species that were rare in training. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
+[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md).
 
 ## Quick-run (no data, no GPU)
 
@@ -134,6 +134,25 @@ export EYES_RESULTS=results/final
 bash scripts/speed.sh test         # every run of the protocol, then results/final/speed/speed.md
 ```
 
+The Caltech Camera Traps test ([docs/cct_protocol.md](docs/cct_protocol.md)) encoded on one rented RTX 5090 (45 min)
+and ran its evaluations on the same machine's CPUs:
+
+```bash
+L=https://storage.googleapis.com/public-datasets-lila/caltechcameratraps
+mkdir -p $EYES_DATA/raw/cct20 && cd $EYES_DATA/raw/cct20 && curl -O $L/eccv_18_annotations.tar.gz \
+    && curl -O $L/eccv_18_all_images_sm.tar.gz && tar xzf eccv_18_annotations.tar.gz && tar xzf eccv_18_all_images_sm.tar.gz && cd -
+python scripts/build_clips.py --dataset cct --root $EYES_DATA/raw/cct20/eccv_18_annotation_files --out $EYES_DATA/processed/cct
+B="--frames $EYES_DATA/processed/cct/frames.csv --images $EYES_DATA/raw/cct20 --out-root $EYES_DATA/features/cct"
+python scripts/cache_features.py $B --encoders dinov2 dinov3 clip siglip2 --hires
+python scripts/cache_features.py $B --encoders dinov2l dinov3l clipl siglip2so
+export EYES_RESULTS=results/final
+bash scripts/cct.sh dev            # the final flags on the validation location only, to check the code
+bash scripts/cct.sh test           # every run of the protocol, 3 seeds, once
+for p in dinov2:dinov2l dinov3:dinov3l clip:clipl siglip2:siglip2so; do      # the plain glance, added after the dev check
+    python scripts/plain_glance.py --encoder ${p%%:*} --look-encoder ${p##*:}; done
+python scripts/summarize_cct.py    # results/final/cct/cct.md
+```
+
 DINOv3 is gated on Hugging Face, so accept its licence and run `hf auth login` first. I did the midpoint
 runs on one rented RTX PRO 6000 and the final test on two rented RTX 5090s. The latency and the end of
 the second DDR attempt ran on my laptop.
@@ -159,11 +178,11 @@ SciPy, pandas, scikit-learn and Matplotlib.
   `memory.py` carries the belief from one clip of a camera to the next, and `pairs.py` scores pairs of looks (metric 4).
 - `scripts/` builds the clips, encodes the frames, runs the evaluation and makes the tables, figures and videos.
 - `tests/` checks the math against the code.
-- `results/final/` has the test runs of the final method and of the second DDR attempt, `results/iwildcam/`
+- `results/final/` has the test runs of the final method, the second DDR attempt, speed limits and CCT-20, `results/iwildcam/`
   and `results/ddr/` the midpoint runs.
 - `docs/` has the protocols written before each test run, the proposal, the midpoint memo, the figures and
   the project page.
 
 DA411 Computational Mathematics, final project (Option A), Dawit Chun.
-Data: iWildCam via WILDS and the MegaDetector boxes (CDLA-Permissive), DDR (CC BY-NC-SA 4.0).
+Data: iWildCam via WILDS and the MegaDetector boxes (CDLA-Permissive), DDR (CC BY-NC-SA 4.0), Caltech Camera Traps via LILA (CDLA-Permissive).
 The encoders are used frozen under their own licences.
