@@ -116,3 +116,77 @@ def build_ddr(root: str | Path, max_clips: dict | None = None, seed: int = 0, sp
     grades = frames.groupby(["split", "y_clip"]).size().unstack(0).fillna(0).astype(int)
     return frames, dict(frames=len(frames), by_split=frames.groupby("split").size().to_dict(),
                         grades={str(k): v for k, v in grades.to_dict().items()})
+
+
+SPEED_CLASSES = ["EMPTY", "50_SIGN", "70_SIGN", "80_SIGN"]       # "no sign", then the three limits
+_VISIBILITY = ["VISIBLE", "BLURRED", "SIDE_ROAD", "OCCLUDED"]
+
+
+def read_sts(annotations: str | Path) -> list[tuple[str, list[tuple[str, list[float], str]]]]:
+    """[(file, [(visibility, [x0, y0, x1, y1] in pixels, name), ...])] from a Swedish Traffic Signs annotations.txt.
+
+    A line is '<file>:<visibility>, <lower right x>, <lower right y>, <upper left x>, <upper left y>, <type>, <name>;...'.
+    MISC_SIGNS entries carry no box and are skipped, as in the script of Katharopoulos and Fleuret.
+    """
+    def num(x):                       # a few numbers have a stray character at the end
+        try:
+            return float(x)
+        except ValueError:
+            return num(x[:-1])
+
+    out = []
+    for line in open(annotations):
+        name, rest = line.strip().split(":", 1)
+        signs = []
+        for s in rest.split(";"):
+            p = [t.strip() for t in s.split(",")]
+            if not s.strip() or p[0] == "MISC_SIGNS":
+                continue
+            x1, y1, x0, y0 = (num(v) for v in p[1:5])
+            signs.append((p[0], [x0, y0, x1, y1], p[6]))
+        out.append((name, signs))
+    return out
+
+
+def build_speed(root: str | Path) -> tuple[pd.DataFrame, dict, dict]:
+    """Frame table of the speed-limit photos (docs/speed_protocol.md), their sign boxes, and counts.
+
+    The subset is the one of scripts/speed_limits.py in github.com/idiap/attention-sampling (seed 0): Set1 is
+    training, Set2 is test. A photo with no sign is class 0. A photo whose most visible, then largest,
+    speed-limit sign is VISIBLE gets that sign's class. Every other photo is dropped.
+    The boxes are written like MegaDetector output, so eyes/boxes.py can label the crops: a visible sign of the
+    photo's class has confidence 1, any other speed-limit sign 0.3 (a crop touching it is left out of training).
+    The recording sequence (the number in front of 'Image' in the file name) plays the camera.
+    """
+    from PIL import Image
+
+    root, rows, images = Path(root), [], []
+    for split, folder in (("train", "Set1"), ("test", "Set2")):
+        for name, signs in read_sts(root / folder / "annotations.txt"):
+            limits = sorted((s for s in signs if s[2] in SPEED_CLASSES[1:]),
+                            key=lambda s: (_VISIBILITY.index(s[0]), -(s[1][2] - s[1][0]) * (s[1][3] - s[1][1])))
+            if signs and (not limits or limits[0][0] != "VISIBLE"):
+                continue
+            y = SPEED_CLASSES.index(limits[0][2]) if signs else 0
+            with Image.open(root / folder / name) as im:
+                W, H = im.size
+            dets = []
+            for vis, (x0, y0, x1, y1), sign in (limits if y else []):
+                conf = 1.0 if (sign == SPEED_CLASSES[y] and vis == "VISIBLE") else 0.3
+                dets.append(dict(category="1", conf=conf, bbox=[x0 / W, y0 / H, (x1 - x0) / W, (y1 - y0) / H]))
+            images.append(dict(file=f"{folder}/{name}", detections=dets))
+            sign_px = limits[0][1][2] - limits[0][1][0] if y else np.nan
+            rows.append((f"{folder}/{name}", name, split, name.split("Image")[0], y, sign_px, W, H))
+    df = pd.DataFrame(rows, columns=["path", "clip_id", "split", "sequence", "y", "sign_px", "W", "H"])
+    assert df["clip_id"].is_unique
+    frames = pd.DataFrame({
+        "row": np.arange(len(df)), "path": df["path"], "clip_id": df["clip_id"], "split": df["split"],
+        "camera": pd.factorize(df["sequence"])[0], "frame_idx": 0, "y_frame": df["y"], "y_clip": df["y"],
+    })
+    counts = frames.groupby(["split", "y_clip"]).size().unstack(0).fillna(0).astype(int)
+    stats = dict(frames=len(frames), by_split=frames.groupby("split").size().to_dict(),
+                 classes={SPEED_CLASSES[k]: v for k, v in counts.to_dict("index").items()},
+                 sequences=frames.groupby("split")["camera"].nunique().to_dict(),
+                 sizes=df.groupby(["W", "H"]).size().rename(lambda t: f"{t[0]}x{t[1]}").to_dict(),
+                 median_sign_px=df.dropna(subset=["sign_px"]).groupby("split")["sign_px"].median().round(1).to_dict())
+    return frames, dict(images=images), stats
