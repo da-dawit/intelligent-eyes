@@ -5,6 +5,10 @@
 Clip accuracy (%) on the test clips of the 9 new locations, mean of 3 seeds. Balanced accuracy is the mean of the
 per-species accuracies. Intervals come from resampling the test locations, the same resample for every seed.
 Encoder time per clip on my laptop (latency_mac.json) for the mean clip length.
+
+The plain glance (scripts/plain_glance.py) is a baseline added after the dev check and before any test number: the
+glance head of the final method with its log probabilities averaged over the frames, no prior division. It is not in
+the protocol, so its rows are marked.
 """
 import argparse
 import json
@@ -57,7 +61,7 @@ def main():
             holds.setdefault(c, {})[f] = row
 
     R = {g: dict(proposed=runs_of(g + "-val", args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau-val", args.dev),
-                 final=runs_of(f"{g}_{l}{FLAGS}", args.dev), large=runs_of(l + FLAGS, args.dev)) for g, l in PAIRS}
+                 final=runs_of(f"{g}_{l}{FLAGS}", args.dev), large=runs_of(l + FLAGS, args.dev), plain=runs_of(f"plain_glance-{g}", args.dev)) for g, l in PAIRS}
     some = next(r for f in R.values() for r in f.values() if r)
     first = some[next(iter(some))]
     n, T = first.query("method == 'glance'").clip_id.nunique(), first.query("method == 'glance'")["T"].mean()
@@ -72,6 +76,7 @@ def main():
             ("as proposed: 2 looks by EIG, small encoder", "proposed", "eyes_b2", lambda g, l: g7(g) + 2 * lat[g]["one_look"]),
             ("midpoint method", "midpoint", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[g]["one_look"]),
             ("glance only, heads of the final method", "final", "glance", lambda g, l: g7(g)),
+            ("plain glance: the same heads, frames averaged, no prior division (added)", "plain", "glance_plain", lambda g, l: g7(g)),
             ("**final method** without memory", "final", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[l]["one_look"]),
             ("glance only with visit memory", "final", "glance_mem", lambda g, l: g7(g)),
             ("**final method** with visit memory", "final", "eyesmix_b2_mem", lambda g, l: g7(g) + 2 * lat[l]["one_look"]),
@@ -85,6 +90,8 @@ def main():
     against = [("final minus vanilla", "eyesmix_b2", "proposed", "glance"),
                ("final minus the glance with the same heads (prediction: >= 2)", "eyesmix_b2", "final", "glance"),
                ("final minus the glance, both with memory", "eyesmix_b2_mem", "final", "glance_mem"),
+               ("final minus the plain glance (added)", "eyesmix_b2", "plain", "glance_plain"),
+               ("final with memory minus the plain glance (added)", "eyesmix_b2_mem", "plain", "glance_plain"),
                ("final minus the method as proposed", "eyesmix_b2", "proposed", "eyes_b2"),
                ("final minus the midpoint method", "eyesmix_b2", "midpoint", "eyesmix_b2"),
                ("final minus the large encoder on every frame", "eyesmix_b2", "large", "glance"),
@@ -122,6 +129,13 @@ def main():
     met = {g: gain[g] is not None and gain[g][0] >= THRESH["gain"] and gain[g][1] > 0 and rnd[g][0] >= THRESH["beats_random"] for g, _ in PAIRS}
     L.append("| EIG beats the glance by >= 2 (interval above 0) and random by >= 1 | " + " | ".join("met" if met[g] else "not met" for g, _ in PAIRS) + " |")
     L += ["", f"Met for {sum(met.values())} of 4 families, 3 needed: the prediction {'holds' if sum(met.values()) >= 3 else 'fails'}."]
+    plain = {g: diff(R[g]["final"], "eyesmix_b2", R[g]["plain"], "glance_plain") if score(R[g]["plain"], "glance_plain") and score(R[g]["final"], "eyesmix_b2") else None
+             for g, _ in PAIRS}
+    alt = {g: plain[g] is not None and plain[g][0] >= THRESH["gain"] and plain[g][1] > 0 and rnd[g] is not None and rnd[g][0] >= THRESH["beats_random"]
+           for g, _ in PAIRS}
+    L += ["", "Not pre-registered: the same test with the plain glance in place of the glance of eq. (1).\n"] + head("prediction")
+    L.append("| EIG beats the plain glance by >= 2 (interval above 0) and random by >= 1 | " + " | ".join("met" if alt[g] else "not met" for g, _ in PAIRS) + " |")
+    L += ["", f"Met for {sum(alt.values())} of 4 families."]
 
     text = "\n".join(L)
     print(text)

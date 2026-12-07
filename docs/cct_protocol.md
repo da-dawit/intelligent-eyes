@@ -77,3 +77,13 @@ No setting changes after this page is committed. Features are computed once on a
 I run the final flags once on the scalar location only to check that the code runs (`--dev` splits trans_val in two),
 and choose nothing from it. Every row is reported whatever it shows. A bug found after the test run is fixed, the run
 repeated, and both numbers reported.
+
+## Addendum, 2026-12-08, after the dev check and before any test number
+
+The dev check showed the glance of the final run far below its own head (4.6% against 17 to 22% of frames right for
+DINOv2). Eq. (1) adds up the frame votes log q - log pi, so with a flat head (temperatures of 3 to 6 on the new
+location) each frame pushes toward the rarest training species. Nothing above changes, and every row is still
+reported. I add one baseline: the plain glance (`scripts/plain_glance.py`), the same glance head with its log
+probabilities averaged over the frames of a clip, no prior division and no temperature. It is reported next to the
+protocol rows with "final minus the plain glance", and the prediction is also checked against it, marked as not
+pre-registered.
