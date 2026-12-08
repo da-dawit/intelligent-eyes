@@ -471,7 +471,9 @@
       final method from 32&ndash;54% to 59&ndash;72%. Then I committed it and ran the CCT-20 test once more, with
       nothing else changed (Table 12). The prediction now holds for all four families, the final method is 5.5 to
       11.2 points above the plain glance with every interval above 0, and visit memory helps again. It ties the large
-      encoder on every frame, and on these short clips (2.6 frames) that baseline is also cheaper. These are repeated runs on test clips I had
+      encoder on every frame, and on these short clips (2.6 frames) that baseline is also cheaper. On the iWildCam test the fix moves the final method by a few tenths (DINOv2
+      87.9 to 88.1%, DINOv3 87.0 to 87.5%), so the main result never rested on the bug. These are repeated runs on
+      test clips I had
       already seen, so Table 10 stays the result of the test as committed and Table 12 is the result after the bug
       fix.</p>
     </div>
