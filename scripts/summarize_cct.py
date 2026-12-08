@@ -86,11 +86,13 @@ def main():
          "per clip on my laptop. Differences in points with the 95% interval from resampling the locations.\n"]
 
     g7 = lambda e: lat[e]["glance_7"] * T / 7
+    added = " (added)" if ds == "cct" else ""             # on CCT-20 the plain glance came after the protocol, on Wellington with it
+    pred2 = added or " (prediction 2: >= 2)"
     rows = [("vanilla: glance only, heads of the proposal", "proposed", "glance", lambda g, l: g7(g)),
             ("as proposed: 2 looks by EIG, small encoder", "proposed", "eyes_b2", lambda g, l: g7(g) + 2 * lat[g]["one_look"]),
             ("midpoint method", "midpoint", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[g]["one_look"]),
             ("glance only, heads of the final method", "final", "glance", lambda g, l: g7(g)),
-            ("plain glance: the same heads, frames averaged, no prior division (added)", "plain", "glance_plain", lambda g, l: g7(g)),
+            (f"plain glance: the same heads, frames averaged, no prior division{added}", "plain", "glance_plain", lambda g, l: g7(g)),
             ("**final method** without memory", "final", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[l]["one_look"]),
             *([("final method without the vote fix", "unfixed", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[l]["one_look"])] if args.fixed else []),
             ("glance only with visit memory", "final", "glance_mem", lambda g, l: g7(g)),
@@ -105,8 +107,8 @@ def main():
     against = [("final minus vanilla", "eyesmix_b2", "proposed", "glance"),
                ("final minus the glance with the same heads (prediction: >= 2)", "eyesmix_b2", "final", "glance"),
                ("final minus the glance, both with memory", "eyesmix_b2_mem", "final", "glance_mem"),
-               ("final minus the plain glance (added)", "eyesmix_b2", "plain", "glance_plain"),
-               ("final with memory minus the plain glance (added)", "eyesmix_b2_mem", "plain", "glance_plain"),
+               (f"final minus the plain glance{pred2}", "eyesmix_b2", "plain", "glance_plain"),
+               (f"final with memory minus the plain glance{added}", "eyesmix_b2_mem", "plain", "glance_plain"),
                ("final minus the method as proposed", "eyesmix_b2", "proposed", "eyes_b2"),
                ("final minus the midpoint method", "eyesmix_b2", "midpoint", "eyesmix_b2"),
                ("final minus the large encoder on every frame", "eyesmix_b2", "large", "glance"),

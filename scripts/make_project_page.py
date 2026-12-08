@@ -198,9 +198,11 @@ def speed():
     return {h: md_table(text, h) for h in heads}
 
 
-def cct(fixed=False):
-    """The CCT-20 tables of results/final/cct/cct.md, or cct_fixed.md (the rerun with the vote fix), by first header."""
-    text = (FINAL_ROOT / "cct" / ("cct_fixed.md" if fixed else "cct.md")).read_text()
+def cct(fixed=False, dataset="cct"):
+    """The CCT-20 tables of results/final/cct/cct.md, or cct_fixed.md (the rerun with the vote fix), by first header.
+    dataset="wellington" reads results/final/wellington/wellington.md, written by the same script."""
+    name = "wellington.md" if dataset == "wellington" else "cct_fixed.md" if fixed else "cct.md"
+    text = (FINAL_ROOT / dataset / name).read_text()
     heads = ("method", "difference, accuracy", "looks chosen by", "difference, accuracy without memory", "looks that find the animal")
     return {h: md_table(text, h) for h in heads}
 
@@ -515,8 +517,10 @@ def speed_html(t):
     return table(first), table(second)
 
 
-def cct_html(t):
-    """Tables 10 and 11: CCT-20. Same cells as the speed tables, and 'no memory / memory' in the looks table."""
+def cct_html(t, rows=None, diffs=None, look_diffs=None):
+    """Tables 10 and 11: CCT-20 (and 13, 14: Wellington, with their own rows). Same cells as the speed tables, and
+    'no memory / memory' in the looks table."""
+    rows, diffs, look_diffs = rows or CCT_ROWS, diffs or CCT_DIFFS, look_diffs or CCT_LOOK_DIFFS
     names = [n for _, n in ENCODERS]
     head = "<tr><th></th>" + "".join(f"<th>{n}</th>" for n in names) + "</tr>"
 
@@ -540,8 +544,8 @@ def cct_html(t):
         by = {r[0]: r for r in rows}
         return [f"<tr><td>{lab}</td>{''.join(cell(c) for c in by[k][1:])}</tr>" for k, lab in labels.items() if k in by]
 
-    first = rows_html(t["method"], CCT_ROWS, acc_cell) + rows_html(t["difference, accuracy"], CCT_DIFFS, diff_cell)
-    second = (rows_html(t["looks chosen by"], CCT_LOOKS, mem_cell) + rows_html(t["difference, accuracy without memory"], CCT_LOOK_DIFFS, diff_cell)
+    first = rows_html(t["method"], rows, acc_cell) + rows_html(t["difference, accuracy"], diffs, diff_cell)
+    second = (rows_html(t["looks chosen by"], CCT_LOOKS, mem_cell) + rows_html(t["difference, accuracy without memory"], look_diffs, diff_cell)
               + [f"<tr><td>{CCT_FIND[r[0]]}</td>" + "".join(f"<td>{c}</td>" for c in r[1:]) + "</tr>" for r in t["looks that find the animal"] if r[0] in CCT_FIND])
     table = lambda body: f'<table class="table results-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
     return table(first), table(second)
@@ -741,6 +745,15 @@ CCT_LOOKS = {"glance only": "Glance only (eq. 1)", "2 random looks": "2 random l
              "every crop": "Every crop", "best pair of looks (knows the label, a ceiling)": "Best pair of looks*"}
 CCT_LOOK_DIFFS = {"EIG minus random (prediction: >= 1)": "EIG minus random (points)",
                   "best pair minus EIG (how far from the best)": "Best pair minus EIG (points)"}
+WEL_ROWS = {k.replace(" (added)", ""): v.replace("&dagger;", "") for k, v in CCT_ROWS.items()}     # pre-registered here
+WEL_ROWS = dict(list(WEL_ROWS.items())[:6] + [("final method without the vote fix", "Final method without the vote fix")]
+                + list(WEL_ROWS.items())[6:])
+WEL_DIFFS = {"final minus the glance with the same heads (prediction: >= 2)": "Final minus glance, same heads (points)",
+             "final minus the plain glance (prediction 2: >= 2)": "Final minus plain glance (points)",
+             "final minus the large encoder on every frame": "Final minus large encoder (points)",
+             "final minus the final without the vote fix": "Final minus final without the fix (points)"}
+WEL_LOOK_DIFFS = {"EIG minus random (prediction: >= 1)": "EIG minus random (points)", "EIG minus motion": "EIG minus motion (points)",
+                  "best pair minus EIG (how far from the best)": "Best pair minus EIG (points)"}
 CCT_FIND = {"2 random looks": "A random look finds the animal (%)", "2 looks by EIG": "A look by EIG finds the animal (%)"}
 DDR_NAMES = {"glance only": "Glance only", "2 random looks": "2 random looks", "2 looks by attention": "2 looks by attention (B3)",
              "2 looks by EIG": "2 looks by EIG", "EIG decides how many": "EIG decides how many", "every crop": "Every crop",
@@ -768,6 +781,7 @@ def main():
     speed_tables = speed_html(speed())
     cct_tables = cct_html(cct())
     cct_fixed = cct_html(cct(fixed=True))
+    wel_tables = cct_html(cct(dataset="wellington"), WEL_ROWS, WEL_DIFFS, WEL_LOOK_DIFFS)
     fig_curves(data, out / "static" / "images" / "curves.png")
     fig_diagnosis(hits, out / "static" / "images" / "diagnosis.png")
     fig_synthetic(syn, out / "static" / "images" / "synthetic.png")
@@ -794,6 +808,8 @@ def main():
             .replace("__CCT1__", cct_tables[0])
             .replace("__CCT2__", cct_tables[1])
             .replace("__CCT3__", cct_fixed[0])
+            .replace("__WEL1__", wel_tables[0])
+            .replace("__WEL2__", wel_tables[1])
             .replace("__BASELINES__", grid_items(vids, "baselines.txt", num))
             .replace("__ENCODERS__", grid_items(vids, "encoders.txt", num))
             .replace("__GALLERY__", gallery_items(vids, num))

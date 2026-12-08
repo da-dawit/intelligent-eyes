@@ -84,7 +84,9 @@
           speed-limit benchmark of the attention-sampling papers the looks find the sign, but at 2&times; they cannot
           read it, and 747 training photos are too few for the heads. On Caltech Camera Traps the first test failed
           and showed a bug in how I build a vote. With it fixed and the test run again, two looks beat a plain glance by
-          5 to 11 points on locations the method never saw.</p>
+          5 to 11 points on locations the method never saw. On Wellington Camera Traps, a data set I had not opened
+          before the test, both predictions I committed in advance hold for all four encoders, and two looks beat the
+          plain glance by 2.4 to 3.8 points.</p>
         </div>
       </div>
     </div>
@@ -246,6 +248,7 @@
       <a class="tag is-medium is-light" href="#ddr">DDR retina photos</a>
       <a class="tag is-medium is-light" href="#speed">Speed limits</a>
       <a class="tag is-medium is-light" href="#cct">Caltech Camera Traps</a>
+      <a class="tag is-medium is-light" href="#wellington">Wellington Camera Traps</a>
     </div>
 
     <h3 class="title is-4" id="iwildcam">iWildCam test cameras</h3>
@@ -490,6 +493,43 @@
     <p class="caption"><b>Table 12.</b> CCT-20 run again with the vote fix, the same clips, seeds and settings as
     Table 10. The plain glance never divided by a prior, so it is the same as in Table 10.</p>
     <div class="table-container">__CCT3__</div>
+
+    <h3 class="title is-4" id="wellington">Wellington Camera Traps: a fresh test with the fix</h3>
+    <div class="content has-text-justified">
+      <p>Table 12 repeats a test on clips I had already seen, so it cannot show that the fix works on data it was not
+      made on. For that I took a fifth data set that I had never opened, Wellington Camera Traps (Anton et al., 2018),
+      photos from camera locations around Wellington, New Zealand, where every trigger takes a burst of three photos.
+      Before any photo was encoded I committed the setup and two predictions (<a
+      href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/wellington_protocol.md">protocol</a>). The final
+      method with the fix beats its own glance by at least 2 points and two random looks by at least 1, and it also
+      beats the plain glance by at least 2 points, each for at least 3 of the 4 encoder families. Each location keeps
+      its first 80 bursts, a random 30% of the 213 locations is the test set, and MegaDetector boxes label the training
+      crops as on iWildCam. The test has 4,127 clips from 64 new locations, and three quarters of them are birds.</p>
+      <p>Both predictions hold for all four families (Table 13). The final method is 2.7 to 4.1 points above its own
+      glance and 2.4 to 3.8 points above the plain glance, and EIG beats two random looks by 1.3 to 1.8 points, with
+      every interval above 0. With so many birds every version gets a high accuracy, and the balanced accuracy shows
+      the gain better: 8 to 14 points over the glance. The fix matters here too, by 1.0 to 1.6 points, although the
+      temperatures (1.0 to 1.5) are close to those on iWildCam. Many species have only a handful of training clips,
+      so even a small (1&nbsp;&minus;&nbsp;1/T)&nbsp;log&nbsp;&pi; in each vote pushes toward them. The final method is
+      2.0 to 2.5 points above the large encoder on every frame for three families and 0.8 below it for SigLIP&nbsp;2.
+      On clips of three frames it also uses more encoder time (39 to 51&nbsp;ms against 28 to 45&nbsp;ms), so here
+      the looks buy accuracy, not speed.</p>
+      <p>Two things from iWildCam do not carry over. Looks chosen by motion are as good as the looks chosen by EIG
+      (Table 14). In a burst of three photos a moving bird stands out in the frame differences, and motion finds the
+      animal in 79% of the clips, EIG in 72 to 81%. Visit memory does not help on this set either (0 to 1.5 points
+      lower). The best pair of looks is still 3.5 to 5.4 points above EIG, so there is room left in choosing where to
+      look.</p>
+    </div>
+    <p class="caption"><b>Table 13.</b> Wellington Camera Traps, the 4,127 test clips of 64 new locations, clip accuracy
+    (%) with balanced accuracy and encoder time per clip on my laptop under it, mean of 3 seeds. Differences with 95%
+    intervals over the 64 locations. Every run has the vote fix except the row that says otherwise, and the plain
+    glance is part of the protocol here.</p>
+    <div class="table-container">__WEL1__</div>
+    <p class="caption"><b>Table 14.</b> Wellington, how the two looks of the final method are chosen, with the same
+    heads and fusion, without visit memory (with memory under it). *The best pair knows the label, so it is a ceiling.
+    The last two rows count the clips with a MegaDetector box where a taken look holds at least half of the animal
+    (only to describe what happened).</p>
+    <div class="table-container">__WEL2__</div>
   </div>
 </section>
 

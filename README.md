@@ -30,8 +30,8 @@ the glance with two looks 49 to 63 ms. Running the large model on every frame in
 less accurate (DINOv2 and DINOv3, added after the test run). Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
 glance, in two attempts. On the validation photos one head that reads the crops together does beat the
-glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the test as committed failed (my prediction met for 2 of 4 encoders, the final method 5 to 16 points below a plain glance). It showed a bug: after temperature scaling a head assumes pi^(1/T), but each vote divided by pi, which pushes toward rare species once per vote ([docs/vote_fix.md](docs/vote_fix.md)). With the fix, checked on photos outside the test and then committed, the CCT-20 test run again meets the prediction for 4 of 4 and beats the plain glance by 5.5 to 11.2 points. On iWildCam the fix moves the final method by a few tenths (test, DINOv2 87.9 to 88.1, DINOv3 87.0 to 87.5). On speed limits the fix brings CLIP and SigLIP 2 above always answering "no sign". All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
-[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md), and the runs with the vote fix in [results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md) and [results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md).
+glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the test as committed failed (my prediction met for 2 of 4 encoders, the final method 5 to 16 points below a plain glance). It showed a bug: after temperature scaling a head assumes pi^(1/T), but each vote divided by pi, which pushes toward rare species once per vote ([docs/vote_fix.md](docs/vote_fix.md)). With the fix, checked on photos outside the test and then committed, the CCT-20 test run again meets the prediction for 4 of 4 and beats the plain glance by 5.5 to 11.2 points. On iWildCam the fix moves the final method by a few tenths (test, DINOv2 87.9 to 88.1, DINOv3 87.0 to 87.5). On speed limits the fix brings CLIP and SigLIP 2 above always answering "no sign". Then a fresh test on Wellington Camera Traps (64 new locations, a data set I had not opened, protocol with two predictions committed before encoding): with the fix the final method beats its own glance by 2.7 to 4.1 points and the plain glance by 2.4 to 3.8, and EIG beats random looks by 1.3 to 1.8, so both predictions hold for 4 of 4 encoders. There EIG ties looks chosen by motion, visit memory does not help, and the method is more accurate than the large encoder on every frame (3 of 4) but not cheaper. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
+[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md), and the runs with the vote fix in [results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md), [results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md) and [results/final/wellington/wellington.md](results/final/wellington/wellington.md).
 
 ## Quick-run (no data, no GPU)
 
@@ -154,6 +154,25 @@ python scripts/summarize_cct.py    # results/final/cct/cct.md
 EXTRA="--vote-prior tempered" bash scripts/cct.sh test && python scripts/summarize_cct.py --fixed      # with the vote fix
 ```
 
+The Wellington Camera Traps test ([docs/wellington_protocol.md](docs/wellington_protocol.md)) encoded on one rented
+RTX 4090 (73 min, the small and large encoders at the same time) and ran its evaluations on the same machine's CPUs:
+
+```bash
+mkdir -p $EYES_DATA/raw/wellington && cd $EYES_DATA/raw/wellington
+curl -O https://storage.googleapis.com/public-datasets-lila/wellingtoncameratraps/wellington_camera_traps.json.zip
+curl -O https://lila.science/public/lila-md-results/wellington-camera-traps_images_mdv5a.0.0_results.filtered_rde_0.150_0.850_10_0.200.json.zip
+unzip wellington_camera_traps.json.zip && unzip wellington-camera-traps_images_mdv5a.0.0_results.filtered_rde_0.150_0.850_10_0.200.json.zip && cd -
+python scripts/build_clips.py --dataset wellington --root $EYES_DATA/raw/wellington --out $EYES_DATA/processed/wellington
+python scripts/fetch_images.py --frames $EYES_DATA/processed/wellington/frames.csv --out $EYES_DATA/raw/wellington \
+    --base-url https://storage.googleapis.com/public-datasets-lila/wellington-unzipped
+B="--frames $EYES_DATA/processed/wellington/frames.csv --images $EYES_DATA/raw/wellington --out-root $EYES_DATA/features/wellington"
+python scripts/cache_features.py $B --encoders dinov2 dinov3 clip siglip2 --hires
+python scripts/cache_features.py $B --encoders dinov2l dinov3l clipl siglip2so
+export EYES_RESULTS=results/final
+bash scripts/wellington.sh dev     # the final flags on another 10% of the training locations, to check the code
+bash scripts/wellington.sh test    # every run of the protocol, the plain glance, then results/final/wellington/wellington.md
+```
+
 DINOv3 is gated on Hugging Face, so accept its licence and run `hf auth login` first. I did the midpoint
 runs on one rented RTX PRO 6000 and the final test on two rented RTX 5090s. The latency and the end of
 the second DDR attempt ran on my laptop.
@@ -179,11 +198,11 @@ SciPy, pandas, scikit-learn and Matplotlib.
   `memory.py` carries the belief from one clip of a camera to the next, and `pairs.py` scores pairs of looks (metric 4).
 - `scripts/` builds the clips, encodes the frames, runs the evaluation and makes the tables, figures and videos.
 - `tests/` checks the math against the code.
-- `results/final/` has the test runs of the final method, the second DDR attempt, speed limits and CCT-20, `results/iwildcam/`
+- `results/final/` has the test runs of the final method, the second DDR attempt, speed limits, CCT-20 and Wellington, `results/iwildcam/`
   and `results/ddr/` the midpoint runs.
 - `docs/` has the protocols written before each test run, the proposal, the midpoint memo, the figures and
   the project page.
 
 DA411 Computational Mathematics, final project (Option A), Dawit Chun.
-Data: iWildCam via WILDS and the MegaDetector boxes (CDLA-Permissive), DDR (CC BY-NC-SA 4.0), Caltech Camera Traps via LILA (CDLA-Permissive).
+Data: iWildCam via WILDS and the MegaDetector boxes (CDLA-Permissive), DDR (CC BY-NC-SA 4.0), Caltech Camera Traps and Wellington Camera Traps via LILA (CDLA-Permissive).
 The encoders are used frozen under their own licences.

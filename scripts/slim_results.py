@@ -3,6 +3,7 @@
     python scripts/slim_results.py            the iWildCam runs
     python scripts/slim_results.py speed      the speed-limit test runs (every draw kept, with the looks)
     python scripts/slim_results.py cct        the CCT-20 test runs (every draw kept, with the looks)
+    python scripts/slim_results.py wellington the Wellington test runs, alike
 
 The full outputs (results/**/clips.csv.gz, 226 MB for the final runs) stay out of git. For every final iWildCam
 run and the midpoint runs the main table compares with, this writes clips_slim.csv.gz next to them. It keeps the
@@ -64,16 +65,16 @@ def cct(root=RES / "final" / "cct"):
     """Like speed(), but each run keeps only what scripts/summarize_cct.py reads from it, and the looks only where it counts them."""
     total, cols = 0, SPEED_COLS[:4] + ["T"] + SPEED_COLS[4:]
     for f in sorted(root.glob("*/seed*/clips.csv.gz")):
-        run = f.parent.parent.name.replace("-vpt", "")                     # the runs with the vote fix are slimmed alike
+        run = f.parent.parent.name.replace("-vpt", "").removesuffix("-val")  # the vote fix and the CCT scalar split alike
         if run.endswith("-dev"):
             continue
         if run.startswith("plain_glance-"):
             methods = ["glance_plain"]
         elif "_" in run.split("-")[0]:                                     # final: small glance, large looks
             methods = CCT_METHODS
-        elif run.endswith("-mem-bal1-cal-val"):                            # the large encoder on every frame
+        elif run.endswith("-mem-bal1-cal"):                            # the large encoder on every frame
             methods = ["glance", "glance_mem"]
-        elif run.endswith("-tau-val"):                                     # midpoint
+        elif run.endswith("-tau"):                                     # midpoint
             methods = ["eyesmix_b2"]
         else:                                                              # as proposed (and vanilla)
             methods = ["glance", "eyes_b2"]
@@ -91,6 +92,8 @@ def main():
         return speed()
     if sys.argv[1:] == ["cct"]:
         return cct()
+    if sys.argv[1:] == ["wellington"]:
+        return cct(RES / "final" / "wellington")
     runs = sorted(d for d in FINAL.iterdir() if d.is_dir()) + MIDPOINT
     total = 0
     for run in runs:
