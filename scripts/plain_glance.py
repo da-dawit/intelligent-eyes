@@ -36,26 +36,30 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--dev", action="store_true", help="the scalar location, half fits and half is scored")
     ap.add_argument("--held", choices=["valid", "train"], default="valid",
-                    help="train: as run_eval --dev without --held valid, heads on 8 training locations, one more scored")
+                    help="train: the scalars on 10%% of the training locations, as run_eval without --held valid. "
+                         "With --dev another 10%% is scored instead of the test set")
+    ap.add_argument("--dataset", default="cct", help="cct (docs/cct_protocol.md) or wellington (docs/wellington_protocol.md)")
     args = ap.parse_args()
 
-    frames = pd.read_csv(paths.processed("cct") / "frames.csv")
-    feats = load_features(paths.features("cct", args.encoder), len(frames), keys=("g", "ok"))
-    ok = feats["ok"].astype(bool) & load_features(paths.features("cct", args.look_encoder), len(frames), keys=("ok",))["ok"].astype(bool)
-    hr = paths.features("cct", args.encoder + "_hr")
+    ds = args.dataset
+    frames = pd.read_csv(paths.processed(ds) / "frames.csv")
+    feats = load_features(paths.features(ds, args.encoder), len(frames), keys=("g", "ok"))
+    ok = feats["ok"].astype(bool) & load_features(paths.features(ds, args.look_encoder), len(frames), keys=("ok",))["ok"].astype(bool)
+    hr = paths.features(ds, args.encoder + "_hr")
     if hr.exists() and any(hr.glob("chunk_*.npz")):
         ok &= load_features(hr, len(frames), keys=("ok",))["ok"].astype(bool)
     frames["ok"] = ok
 
     for seed in args.seeds:
-        rng = np.random.default_rng(seed)                 # the same draws as run_eval.run_seed with --held valid
+        rng = np.random.default_rng(seed)                 # the same draws as run_eval.run_seed
         f = frames[frames.groupby("clip_id")["ok"].transform("all")].reset_index(drop=True)
         train = f[f["split"] == "train"]
         held_cams = heldout_cameras(train, 0.10, rng)
         if args.held == "train":
-            rest = train[~train["camera"].isin(held_cams)]
-            dev_cams = heldout_cameras(rest, 0.10 / 0.90, rng)
-            train = rest[~rest["camera"].isin(dev_cams)]
+            train = rest = train[~train["camera"].isin(held_cams)]
+            if args.dev:
+                dev_cams = heldout_cameras(rest, 0.10 / 0.90, rng)
+                train = rest[~rest["camera"].isin(dev_cams)]
         classes = np.sort(train["y_clip"].unique())
         K = len(classes)
         f = f.assign(label=f["y_clip"].map({y: i for i, y in enumerate(classes)}).fillna(-1).astype(int))
@@ -64,7 +68,8 @@ def main():
         held_df, test_df = val, f[(f["split"] == "test") & (f["label"] >= 0)]
         if args.held == "train":
             held_df = f[f["camera"].isin(held_cams) & (f["split"] == "train") & (f["label"] >= 0)]
-            test_df = f[f["camera"].isin(dev_cams) & (f["split"] == "train") & (f["label"] >= 0)]
+            if args.dev:
+                test_df = f[f["camera"].isin(dev_cams) & (f["split"] == "train") & (f["label"] >= 0)]
         elif args.dev:
             half = rng.permutation(val["clip_id"].unique())
             first = set(half[: len(half) // 2])
@@ -97,7 +102,7 @@ def main():
         out = pd.DataFrame(dict(method="glance_plain", draw=0, clip_id=s.index, camera=meta["camera"].values, T=meta["T"].values,
                                 label=lab.values, pred=pred, correct=pred == lab.values, conf=p.max(1),
                                 p_true=p[np.arange(len(p)), lab.values], passes=meta["T"].values, looks="", stopped=False))
-        d = paths.RESULTS / "cct" / (f"plain_glance-{args.encoder}" + ("-train" if args.held == "train" else "") + ("-dev" if args.dev else "")) / f"seed{seed}"
+        d = paths.RESULTS / ds / (f"plain_glance-{args.encoder}" + ("-train" if args.held == "train" and ds == "cct" else "") + ("-dev" if args.dev else "")) / f"seed{seed}"
         d.mkdir(parents=True, exist_ok=True)
         out.to_csv(d / "clips.csv.gz", index=False)
 

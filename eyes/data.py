@@ -245,3 +245,64 @@ def build_cct(ann_dir: str | Path, image_folder: str = "eccv_18_all_images_sm") 
                  species=species, clips_per_species=clips.groupby(["split", "y_clip"]).size().unstack(0).fillna(0).astype(int).to_dict(),
                  missing_time=int(frames["hours"].isna().sum()))
     return frames, dict(images=boxes), stats
+
+
+WELLINGTON_DROP = ("empty", "unclassifiable")
+
+
+def build_wellington(root: str | Path, cap: int = 80, test_frac: float = 0.3, seed: int = 0,
+                     image_folder: str = "images") -> tuple[pd.DataFrame, dict, dict]:
+    """Frame table of clips from Wellington Camera Traps (LILA), its MegaDetector boxes, counts (docs/wellington_protocol.md).
+
+    A clip is one sequence (a burst of 3 frames), labelled with one species for the whole burst. Bursts labelled empty or
+    unclassifiable are dropped, as on iWildCam, and so are bursts with a photo that has no capture time. Each location keeps its first `cap` bursts in time, so a busy camera does
+    not fill the set and the visits stay in order. A random `test_frac` of the locations (rng seed `seed`) is the test
+    set, the rest is training. Species are numbered 1 to 15 in alphabetical order, the location plays the camera, and
+    `hours` is the capture time. The boxes are the MegaDetector v5a results that LILA publishes (with repeat-detection
+    elimination), for training crops only.
+    """
+    import json
+
+    root = Path(root)
+    j = json.load(open(root / "wellington_camera_traps.json"))
+    md = json.load(open(next(root.glob("wellington-camera-traps_images_mdv5a*_results.filtered_rde*.json"))))
+    cats = {c["id"]: c["name"] for c in j["categories"]}
+    label = {a["image_id"]: cats[a["category_id"]] for a in j["annotations"]}
+    df = pd.DataFrame([(im["file_name"], str(im["seq_id"]), im["location"], im["frame_num"], label[im["id"]], im["datetime"])
+                       for im in j["images"]], columns=["file", "seq", "location", "frame_num", "name", "time"])
+    df["t"] = pd.to_datetime(df["time"], format="%m/%d/%Y %H:%M", errors="coerce")
+    per_seq = df.groupby("seq")["name"].agg(lambda s: set(s))
+    one = per_seq[(per_seq.apply(len) == 1)].apply(lambda s: next(iter(s)))
+    stats = dict(images=len(df), clips_total=int(len(per_seq)), clips_multi_label=int((per_seq.apply(len) > 1).sum()),
+                 clips_empty_or_unclassifiable=int(one.isin(WELLINGTON_DROP).sum()))
+    one = one[~one.isin(WELLINGTON_DROP)]
+    species = sorted(one.unique())
+    no_time = set(df.loc[df["t"].isna(), "seq"])                  # the visit memory needs a time for every burst
+    stats["clips_without_time"] = int(one.index.isin(no_time).sum())
+    one = one[~one.index.isin(no_time)]
+    df = df[df["seq"].isin(one.index)]
+    start = df.groupby("seq").agg(location=("location", "first"), start=("t", "min")).reset_index()
+    start = start.sort_values(["location", "start", "seq"])
+    keep = start.groupby("location").head(cap)
+    locs = np.sort(keep["location"].unique())
+    test_locs = set(np.random.default_rng(seed).permutation(locs)[: int(round(test_frac * len(locs)))])
+    df = df[df["seq"].isin(set(keep["seq"]))].copy()
+    df["split"] = np.where(df["location"].isin(test_locs), "test", "train")
+    df["y"] = df["seq"].map(one).map({s: i + 1 for i, s in enumerate(species)})
+    df = df.sort_values(["split", "location", "t", "seq", "frame_num", "file"])
+    df["frame_idx"] = df.groupby("seq").cumcount()
+    cam = {l: i for i, l in enumerate(locs)}
+    frames = pd.DataFrame({
+        "row": np.arange(len(df)), "path": [f"{image_folder}/{f}" for f in df["file"]], "clip_id": df["seq"].values,
+        "split": df["split"].values, "camera": df["location"].map(cam).values, "frame_idx": df["frame_idx"].values,
+        "y_frame": df["y"].values, "y_clip": df["y"].values,
+        "hours": ((df["t"] - pd.Timestamp("2000-01-01")).dt.total_seconds() / 3600).values, "location": df["location"].values,
+    })
+    wanted = set(df["file"])
+    boxes = [dict(file=f"{image_folder}/{im['file']}", detections=im.get("detections") or []) for im in md["images"] if im["file"] in wanted]
+    clips = frames.drop_duplicates("clip_id")
+    stats.update(frames=len(frames), clips=int(len(clips)), by_split=clips.groupby("split").size().to_dict(),
+                 frames_by_split=frames.groupby("split").size().to_dict(), locations=frames.groupby("split")["camera"].nunique().to_dict(),
+                 species=species, clips_per_species=clips.groupby(["split", "y_clip"]).size().unstack(0).fillna(0).astype(int).to_dict(),
+                 missing_time=int(frames["hours"].isna().sum()), frames_with_md_boxes=len(boxes), cap=cap, test_frac=test_frac, seed=seed)
+    return frames, dict(images=boxes), stats

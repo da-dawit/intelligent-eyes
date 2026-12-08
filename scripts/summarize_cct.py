@@ -1,6 +1,7 @@
-"""The tables of docs/cct_protocol.md from the runs of scripts/cct.sh.
+"""The tables of docs/cct_protocol.md (scripts/cct.sh) and docs/wellington_protocol.md (scripts/wellington.sh).
 
-    EYES_RESULTS=results/final python scripts/summarize_cct.py [--dev]      writes results/final/cct/cct.md
+    EYES_RESULTS=results/final python scripts/summarize_cct.py [--dev] [--fixed]      writes results/final/cct/cct.md
+    EYES_RESULTS=results/final python scripts/summarize_cct.py --dataset wellington --fixed [--dev]
 
 Clip accuracy (%) on the test clips of the 9 new locations, mean of 3 seeds. Balanced accuracy is the mean of the
 per-species accuracies. Intervals come from resampling the test locations, the same resample for every seed.
@@ -22,12 +23,14 @@ from eyes.boxes import crop_labels, load_detections
 from summarize_final import NAMES, PAIRS
 from summarize_speed import cell, diff, fmt, score
 
-FLAGS = "-boxes-preview-gated-mem-bal1-cal-val"
+FLAGS = "-boxes-preview-gated-mem-bal1-cal"
+TITLE = {"cct": "CCT-20", "wellington": "Wellington Camera Traps"}
+DS = "cct"
 THRESH = dict(gain=2.0, beats_random=1.0)              # success metrics 1 and 2 of the proposal
 
 
 def runs_of(tag, dev):
-    d = paths.RESULTS / "cct" / (tag + ("-dev" if dev else ""))
+    d = paths.RESULTS / DS / (tag + ("-dev" if dev else ""))
     files = sorted(d.glob("seed*/clips.csv.gz")) or sorted(d.glob("seed*/clips_slim.csv.gz"))
     return {int(re.search(r"seed(\d+)", str(f)).group(1)): pd.read_csv(f) for f in files}
 
@@ -52,25 +55,33 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", action="store_true", help="the check on the scalar location (final flags only)")
     ap.add_argument("--fixed", action="store_true", help="the runs with the vote fix (docs/vote_fix.md), writes cct_fixed.md")
+    ap.add_argument("--dataset", default="cct", choices=sorted(TITLE))
     args = ap.parse_args()
+    global DS
+    DS = ds = args.dataset
     lat = json.load(open(paths.RESULTS / "latency_mac.json"))
-    frames = pd.read_csv(paths.processed("cct") / "frames.csv")
-    content = crop_labels(frames, load_detections(paths.processed("cct") / "boxes.json"))
+    frames = pd.read_csv(paths.processed(ds) / "frames.csv")
+    content = crop_labels(frames, load_detections(paths.processed(ds) / "boxes.json"))
     holds = {}
     for (c, f), row in zip(zip(frames.clip_id, frames.frame_idx), content == 1):
         if row.any():
             holds.setdefault(c, {})[f] = row
 
     V = "-vpt" if args.fixed else ""
-    fl = FLAGS.replace("-val", V + "-val")
-    R = {g: dict(proposed=runs_of(g + V + "-val", args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau" + V + "-val", args.dev),
-                 final=runs_of(f"{g}_{l}{fl}", args.dev), large=runs_of(l + fl, args.dev), plain=runs_of(f"plain_glance-{g}", args.dev)) for g, l in PAIRS}
+    val = "-val" if ds == "cct" else ""                 # CCT-20 fits the scalars on its validation location
+    fl = FLAGS + V + val
+    R = {g: dict(proposed=runs_of(g + V + val, args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau" + V + val, args.dev),
+                 final=runs_of(f"{g}_{l}{fl}", args.dev), large=runs_of(l + fl, args.dev), plain=runs_of(f"plain_glance-{g}", args.dev),
+                 unfixed=runs_of(f"{g}_{l}{FLAGS}{val}", args.dev) if args.fixed else {}) for g, l in PAIRS}
     some = next(r for f in R.values() for r in f.values() if r)
     first = some[next(iter(some))]
     n, T = first.query("method == 'glance'").clip_id.nunique(), first.query("method == 'glance'")["T"].mean()
-    where = "the scalar location, half fits and half is scored (a check that the code runs)" if args.dev else "the test clips of the 9 new locations"
+    n_loc = first.query("method == 'glance'").camera.nunique()
+    where = (("the scalar location, half fits and half is scored" if ds == "cct" else "another 10% of the training locations")
+             + " (a check that the code runs)" if args.dev else f"the test clips of the {n_loc} new locations")
     head = lambda h: ["| " + h + " | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
-    L = [f"# CCT-20 ({'dev check' if args.dev else 'test'}{', run again with the vote fix of docs/vote_fix.md' if args.fixed else ''}, docs/cct_protocol.md)\n",
+    again = ", run again with the vote fix of docs/vote_fix.md" if args.fixed and ds == "cct" else ", with the vote fix" if args.fixed else ""
+    L = [f"# {TITLE[ds]} ({'dev check' if args.dev else 'test'}{again}, docs/{ds}_protocol.md)\n",
          f"{n} clips, {where}, {T:.2f} frames per clip. Accuracy / balanced accuracy (%), mean of 3 seeds. Encoder time "
          "per clip on my laptop. Differences in points with the 95% interval from resampling the locations.\n"]
 
@@ -81,6 +92,7 @@ def main():
             ("glance only, heads of the final method", "final", "glance", lambda g, l: g7(g)),
             ("plain glance: the same heads, frames averaged, no prior division (added)", "plain", "glance_plain", lambda g, l: g7(g)),
             ("**final method** without memory", "final", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[l]["one_look"]),
+            *([("final method without the vote fix", "unfixed", "eyesmix_b2", lambda g, l: g7(g) + 2 * lat[l]["one_look"])] if args.fixed else []),
             ("glance only with visit memory", "final", "glance_mem", lambda g, l: g7(g)),
             ("**final method** with visit memory", "final", "eyesmix_b2_mem", lambda g, l: g7(g) + 2 * lat[l]["one_look"]),
             ("the large encoder on every frame", "large", "glance", lambda g, l: g7(l)),
@@ -99,7 +111,8 @@ def main():
                ("final minus the midpoint method", "eyesmix_b2", "midpoint", "eyesmix_b2"),
                ("final minus the large encoder on every frame", "eyesmix_b2", "large", "glance"),
                ("the same, both with memory", "eyesmix_b2_mem", "large", "glance_mem"),
-               ("final minus every frame at 448 px", "eyesmix_b2", "final", "hires")]
+               ("final minus every frame at 448 px", "eyesmix_b2", "final", "hires"),
+               *([("final minus the final without the vote fix", "eyesmix_b2", "unfixed", "eyesmix_b2")] if args.fixed else [])]
     ok = lambda g, run, m: score(R[g][run], m) and score(R[g]["final"], "eyesmix_b2")
     for w, label in (("w_acc", "accuracy"), ("w_bal", "balanced accuracy")):
         L += [""] + head(f"difference, {label}")
@@ -136,13 +149,14 @@ def main():
              for g, _ in PAIRS}
     alt = {g: plain[g] is not None and plain[g][0] >= THRESH["gain"] and plain[g][1] > 0 and rnd[g] is not None and rnd[g][0] >= THRESH["beats_random"]
            for g, _ in PAIRS}
-    L += ["", "Not pre-registered: the same test with the plain glance in place of the glance of eq. (1).\n"] + head("prediction")
+    L += ["", ("Not pre-registered" if ds == "cct" else "The second prediction of the protocol")
+          + ": the same test with the plain glance in place of the glance of eq. (1).\n"] + head("prediction")
     L.append("| EIG beats the plain glance by >= 2 (interval above 0) and random by >= 1 | " + " | ".join("met" if alt[g] else "not met" for g, _ in PAIRS) + " |")
-    L += ["", f"Met for {sum(alt.values())} of 4 families."]
+    L += ["", f"Met for {sum(alt.values())} of 4 families" + ("." if ds == "cct" else f", 3 needed: it {'holds' if sum(alt.values()) >= 3 else 'fails'}.")]
 
     text = "\n".join(L)
     print(text)
-    out = paths.RESULTS / "cct" / ("cct_dev.md" if args.dev else "cct_fixed.md" if args.fixed else "cct.md")
+    out = paths.RESULTS / ds / (ds + ("_dev" if args.dev else "_fixed" if args.fixed and ds == "cct" else "") + ".md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text + "\n")
 

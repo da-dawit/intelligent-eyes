@@ -10,6 +10,7 @@
 | as proposed: 2 looks by EIG, small encoder | n/a (23 ms) | n/a (24 ms) | n/a (19 ms) | n/a (21 ms) |
 | midpoint method | n/a (23 ms) | n/a (24 ms) | n/a (19 ms) | n/a (21 ms) |
 | glance only, heads of the final method | 4.6 / 8.1 (10 ms) | 4.4 / 8.0 (10 ms) | 12.6 / 13.6 (8 ms) | 32.0 / 30.6 (9 ms) |
+| plain glance: the same heads, frames averaged, no prior division (added) | 19.5 / 30.7 (10 ms) | 18.4 / 27.1 (10 ms) | 24.2 / 23.7 (8 ms) | 39.0 / 32.2 (9 ms) |
 | **final method** without memory | 32.8 / 29.8 (43 ms) | 26.3 / 30.2 (42 ms) | 10.2 / 13.2 (39 ms) | 30.7 / 27.4 (51 ms) |
 | glance only with visit memory | 3.2 / 6.9 (10 ms) | 3.4 / 7.7 (10 ms) | 10.2 / 11.1 (8 ms) | 25.3 / 26.4 (9 ms) |
 | **final method** with visit memory | 29.3 / 26.6 (43 ms) | 22.8 / 25.3 (42 ms) | 8.9 / 11.9 (39 ms) | 25.3 / 22.2 (51 ms) |
@@ -22,6 +23,8 @@
 | final minus vanilla | n/a | n/a | n/a | n/a |
 | final minus the glance with the same heads (prediction: >= 2) | +28.2 [+28.2, +28.2] | +22.0 [+22.0, +22.0] | -2.4 [-2.4, -2.4] | -1.2 [-1.2, -1.2] |
 | final minus the glance, both with memory | +26.1 [+26.1, +26.1] | +19.5 [+19.5, +19.5] | -1.4 [-1.4, -1.4] | +0.0 [+0.0, +0.0] |
+| final minus the plain glance (added) | +13.4 [+13.4, +13.4] | +8.0 [+8.0, +8.0] | -14.0 [-14.0, -14.0] | -8.2 [-8.2, -8.2] |
+| final with memory minus the plain glance (added) | +9.9 [+9.9, +9.9] | +4.5 [+4.5, +4.5] | -15.4 [-15.4, -15.4] | -13.6 [-13.6, -13.6] |
 | final minus the method as proposed | n/a | n/a | n/a | n/a |
 | final minus the midpoint method | n/a | n/a | n/a | n/a |
 | final minus the large encoder on every frame | n/a | n/a | n/a | n/a |
@@ -33,6 +36,8 @@
 | final minus vanilla | n/a | n/a | n/a | n/a |
 | final minus the glance with the same heads (prediction: >= 2) | +21.7 [+21.7, +21.7] | +22.2 [+22.2, +22.2] | -0.4 [-0.4, -0.4] | -3.1 [-3.1, -3.1] |
 | final minus the glance, both with memory | +19.7 [+19.7, +19.7] | +17.6 [+17.6, +17.6] | +0.9 [+0.9, +0.9] | -4.2 [-4.2, -4.2] |
+| final minus the plain glance (added) | -0.9 [-0.9, -0.9] | +3.1 [+3.1, +3.1] | -10.4 [-10.4, -10.4] | -4.8 [-4.8, -4.8] |
+| final with memory minus the plain glance (added) | -4.1 [-4.1, -4.1] | -1.8 [-1.8, -1.8] | -11.8 [-11.8, -11.8] | -10.0 [-10.0, -10.0] |
 | final minus the method as proposed | n/a | n/a | n/a | n/a |
 | final minus the midpoint method | n/a | n/a | n/a | n/a |
 | final minus the large encoder on every frame | n/a | n/a | n/a | n/a |
@@ -76,3 +81,11 @@
 | EIG beats the glance by >= 2 (interval above 0) and random by >= 1 | met | met | not met | not met |
 
 Met for 2 of 4 families, 3 needed: the prediction fails.
+
+Not pre-registered: the same test with the plain glance in place of the glance of eq. (1).
+
+| prediction | DINOv2 | DINOv3 | CLIP | SigLIP 2 |
+|---|---|---|---|---|
+| EIG beats the plain glance by >= 2 (interval above 0) and random by >= 1 | met | met | not met | not met |
+
+Met for 2 of 4 families.

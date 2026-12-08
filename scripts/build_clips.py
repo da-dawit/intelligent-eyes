@@ -13,12 +13,12 @@ import argparse
 import json
 from pathlib import Path
 
-from eyes.data import build_cct, build_ddr, build_iwildcam, build_speed
+from eyes.data import build_cct, build_ddr, build_iwildcam, build_speed, build_wellington
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dataset", choices=["iwildcam", "ddr", "speed", "cct"], required=True)
+    ap.add_argument("--dataset", choices=["iwildcam", "ddr", "speed", "cct", "wellington"], required=True)
     ap.add_argument("--root", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--max-train-clips", type=int, default=None)
@@ -30,8 +30,9 @@ def main():
     caps = {"train": args.max_train_clips, "test": args.max_test_clips}
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    if args.dataset in ("speed", "cct"):
-        frames, boxes, stats = build_speed(args.root) if args.dataset == "speed" else build_cct(args.root)
+    if args.dataset in ("speed", "cct", "wellington"):
+        build = {"speed": build_speed, "cct": build_cct, "wellington": build_wellington}[args.dataset]
+        frames, boxes, stats = build(args.root)
         (out / "boxes.json").write_text(json.dumps(boxes))
     elif args.dataset == "iwildcam":
         frames, stats = build_iwildcam(args.root, max_clips=caps, seed=args.seed)

@@ -12,6 +12,7 @@
 | glance only, heads of the final method | 64.8 / 44.9 (9 ms) | 62.1 / 39.6 (9 ms) | 54.7 / 37.8 (7 ms) | 55.8 / 35.7 (8 ms) |
 | plain glance: the same heads, frames averaged, no prior division (added) | 65.9 / 51.6 (9 ms) | 63.7 / 45.4 (9 ms) | 55.2 / 40.3 (7 ms) | 55.7 / 38.0 (8 ms) |
 | **final method** without memory | 71.4 / 54.2 (42 ms) | 70.8 / 52.6 (41 ms) | 66.0 / 48.4 (38 ms) | 66.9 / 48.8 (50 ms) |
+| final method without the vote fix | 59.2 / 54.0 (42 ms) | 52.3 / 45.4 (41 ms) | 38.9 / 34.2 (38 ms) | 50.2 / 43.6 (50 ms) |
 | glance only with visit memory | 68.6 / 46.8 (9 ms) | 65.4 / 41.3 (9 ms) | 55.7 / 38.4 (7 ms) | 56.4 / 36.4 (8 ms) |
 | **final method** with visit memory | 72.8 / 55.0 (42 ms) | 72.0 / 53.7 (41 ms) | 66.7 / 48.4 (38 ms) | 68.1 / 49.3 (50 ms) |
 | the large encoder on every frame | 73.8 / 53.5 (25 ms) | 70.6 / 48.4 (25 ms) | 66.0 / 45.8 (25 ms) | 62.3 / 45.1 (39 ms) |
@@ -30,6 +31,7 @@
 | final minus the large encoder on every frame | -2.4 [-8.6, +3.8] | +0.2 [-4.3, +5.6] | +0.0 [-4.4, +5.8] | +4.6 [-2.7, +13.4] |
 | the same, both with memory | -5.1 [-12.4, +2.0] | -1.7 [-7.3, +5.1] | -2.0 [-7.8, +5.7] | +3.8 [-4.1, +13.9] |
 | final minus every frame at 448 px | -4.9 [-9.0, -1.3] | -4.1 [-8.4, +1.3] | +15.8 [+3.7, +31.9] | +18.1 [+5.9, +30.3] |
+| final minus the final without the vote fix | +12.2 [+7.2, +17.3] | +18.5 [+10.8, +26.0] | +27.1 [+21.0, +32.8] | +16.7 [+13.5, +20.4] |
 
 | difference, balanced accuracy | DINOv2 | DINOv3 | CLIP | SigLIP 2 |
 |---|---|---|---|---|
@@ -43,6 +45,7 @@
 | final minus the large encoder on every frame | +0.8 [-1.5, +4.7] | +4.2 [+0.7, +10.7] | +2.6 [-1.3, +9.4] | +3.7 [-0.3, +10.0] |
 | the same, both with memory | -0.7 [-3.2, +3.7] | +3.4 [-0.5, +10.9] | +0.7 [-3.9, +8.2] | +2.8 [-1.8, +9.7] |
 | final minus every frame at 448 px | -2.8 [-5.1, +0.7] | -0.3 [-4.2, +7.2] | +12.4 [+2.8, +25.1] | +15.7 [+8.5, +25.1] |
+| final minus the final without the vote fix | +0.2 [-10.4, +10.9] | +7.2 [-2.7, +17.1] | +14.1 [+6.5, +22.6] | +5.2 [-5.3, +15.3] |
 
 ## How the two looks are chosen (final method: same heads, same fusion)
 
