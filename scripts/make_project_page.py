@@ -198,9 +198,9 @@ def speed():
     return {h: md_table(text, h) for h in heads}
 
 
-def cct():
-    """The CCT-20 tables of results/final/cct/cct.md (scripts/summarize_cct.py), by first header."""
-    text = (FINAL_ROOT / "cct" / "cct.md").read_text()
+def cct(fixed=False):
+    """The CCT-20 tables of results/final/cct/cct.md, or cct_fixed.md (the rerun with the vote fix), by first header."""
+    text = (FINAL_ROOT / "cct" / ("cct_fixed.md" if fixed else "cct.md")).read_text()
     heads = ("method", "difference, accuracy", "looks chosen by", "difference, accuracy without memory", "looks that find the animal")
     return {h: md_table(text, h) for h in heads}
 
@@ -767,6 +767,7 @@ def main():
     first, second = ddr()
     speed_tables = speed_html(speed())
     cct_tables = cct_html(cct())
+    cct_fixed = cct_html(cct(fixed=True))
     fig_curves(data, out / "static" / "images" / "curves.png")
     fig_diagnosis(hits, out / "static" / "images" / "diagnosis.png")
     fig_synthetic(syn, out / "static" / "images" / "synthetic.png")
@@ -792,6 +793,7 @@ def main():
             .replace("__SPEED2__", speed_tables[1])
             .replace("__CCT1__", cct_tables[0])
             .replace("__CCT2__", cct_tables[1])
+            .replace("__CCT3__", cct_fixed[0])
             .replace("__BASELINES__", grid_items(vids, "baselines.txt", num))
             .replace("__ENCODERS__", grid_items(vids, "encoders.txt", num))
             .replace("__GALLERY__", gallery_items(vids, num))

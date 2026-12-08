@@ -30,15 +30,15 @@ the glance with two looks 49 to 63 ms. Running the large model on every frame in
 less accurate (DINOv2 and DINOv3, added after the test run). Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
 glance, in two attempts. On the validation photos one head that reads the crops together does beat the
-glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the looks find the animal in 85 to 88% of the clips, but my prediction fails (met for 2 of 4 encoders) and the final method is 5 to 16 points below a plain glance that averages its frames. Eq. (1) divides by the training prior once per vote, and the new locations have a different mix of species, so the votes pile onto species that were rare in training. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
-[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md).
+glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the test as committed failed (my prediction met for 2 of 4 encoders, the final method 5 to 16 points below a plain glance). It showed a bug: after temperature scaling a head assumes pi^(1/T), but each vote divided by pi, which pushes toward rare species once per vote ([docs/vote_fix.md](docs/vote_fix.md)). With the fix, checked on photos outside the test and then committed, the CCT-20 test run again meets the prediction for 4 of 4 and beats the plain glance by 5.5 to 11.2 points. The iWildCam development cameras do not change with the fix. On speed limits the fix brings CLIP and SigLIP 2 above always answering "no sign". All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
+[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md), and the runs with the vote fix in [results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md) and [results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md).
 
 ## Quick-run (no data, no GPU)
 
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                     # 59 tests: the derivations against the code, the controller on synthetic clips
+.venv/bin/python -m pytest                     # 61 tests: the derivations against the code, the controller on synthetic clips
 .venv/bin/python scripts/quick_run.py          # the main table and figure of the report from the saved test runs
 .venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
 ```
@@ -151,6 +151,7 @@ bash scripts/cct.sh test           # every run of the protocol, 3 seeds, once
 for p in dinov2:dinov2l dinov3:dinov3l clip:clipl siglip2:siglip2so; do      # the plain glance, added after the dev check
     python scripts/plain_glance.py --encoder ${p%%:*} --look-encoder ${p##*:}; done
 python scripts/summarize_cct.py    # results/final/cct/cct.md
+EXTRA="--vote-prior tempered" bash scripts/cct.sh test && python scripts/summarize_cct.py --fixed      # with the vote fix
 ```
 
 DINOv3 is gated on Hugging Face, so accept its licence and run `hf auth login` first. I did the midpoint

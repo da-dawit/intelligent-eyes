@@ -82,9 +82,9 @@
           midpoint method, at __RATIO__ times the encoder time of the glance. On DDR retina photos the looks do not
           help, also not when they are cut from the original photos, and I explain why I think that is. On the
           speed-limit benchmark of the attention-sampling papers the looks find the sign, but at 2&times; they cannot
-          read it, and 747 training photos are too few for the heads. On Caltech Camera Traps the looks still find
-          the animal, but the method falls below a plain glance, because eq. (1) divides by the training prior once per
-          vote and the new places have a different mix of species.</p>
+          read it, and 747 training photos are too few for the heads. On Caltech Camera Traps the first test failed
+          and showed a bug in how I build a vote. With it fixed and the test run again, two looks beat a plain glance by
+          5 to 11 points on locations the method never saw.</p>
         </div>
       </div>
     </div>
@@ -423,7 +423,9 @@
       and then fail on a new drive. A strongly regularised logistic regression on the same glance features gets only
       65 to 72%, about the share of photos with no sign. The published methods train whole networks on 100&nbsp;px
       patches at full resolution and reach 91 to 98.5%. So this test marks where the method stops: the object has to
-      be readable in a 2&times; crop, and the heads need more than a few hundred training images.</p>
+      be readable in a 2&times; crop, and the heads need more than a few hundred training images. Run again with
+      the vote fix of the next section, the final method reaches 70.3% (CLIP) and 68.6% (SigLIP&nbsp;2), above
+      answering "no sign" every time, while DINOv2 and DINOv3 stay at 56%.</p>
     </div>
     <p class="caption"><b>Table 8.</b> Speed limits, the 684 test photos, accuracy (%) with balanced accuracy (the mean
     of the four per-class accuracies) and encoder time per photo on my laptop under it, mean of 3 seeds. Differences
@@ -434,7 +436,7 @@
     photos where a taken look holds at least half of the sign (from the test boxes, only to describe what happened).</p>
     <div class="table-container">__SPEED2__</div>
 
-    <h3 class="title is-4" id="cct">Caltech Camera Traps: the looks find the animal, but eq. (1) breaks on new places</h3>
+    <h3 class="title is-4" id="cct">Caltech Camera Traps: a failed test, a bug in my votes, and the test again</h3>
     <div class="content has-text-justified">
       <p>The fourth test is CCT-20 (Beery, Van Horn and Perona, 2018), camera-trap photos from 20 locations in the
       American Southwest, split by other people to measure how well a model carries over to new places. After the first
@@ -457,9 +459,21 @@
       the mix of species changes a lot between locations, the heads come out nearly flat on the new location
       (temperatures of 3 to 6), and badger and fox are 0.02 to 0.04% of the training prior. A flat vote then favours
       badger over bobcat by about 5 nats per frame, and more votes make it worse. Every crop gets 18 to 28%, and with
-      memory the DINOv2 glance names badger on two thirds of the test clips. So this test adds a condition to the ones
-      the other tests found: the votes have to be calibrated for the prior they divide by. Estimating the mix of
-      species at a new location from its unlabelled clips is what I would try next.</p>
+      memory the DINOv2 glance names badger on two thirds of the test clips.</p>
+      <p>The flat heads pointed to a mistake in my derivation. A linear head's logits are
+      log&nbsp;p(f|y)&nbsp;+&nbsp;log&nbsp;&pi;(y), and temperature scaling divides all of it by T, so a calibrated head
+      assumes &pi;<sup>1/T</sup>, not &pi;. Dividing its output by &pi; leaves (1&nbsp;&minus;&nbsp;1/T)&nbsp;log&nbsp;&pi;
+      in every vote. On iWildCam T was about 1.25 and this extra term was small. Here T is 3 to 6. The fix is to divide
+      each vote by &pi;<sup>1/T</sup> of its own head (<a
+      href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/vote_fix.md">write-up</a>). It has nothing
+      to fit. I checked it only on photos outside the test: on the iWildCam development cameras it changes nothing
+      (81.0 to 81.1% for DINOv2), and on a training location of CCT-20 that no head or scalar had seen it lifts the
+      final method from 32&ndash;54% to 59&ndash;72%. Then I committed it and ran the CCT-20 test once more, with
+      nothing else changed (Table 12). The prediction now holds for all four families, the final method is 5.5 to
+      11.2 points above the plain glance with every interval above 0, and visit memory helps again. It ties the large
+      encoder on every frame, and on these short clips (2.6 frames) that baseline is also cheaper. These are repeated runs on test clips I had
+      already seen, so Table 10 stays the result of the test as committed and Table 12 is the result after the bug
+      fix.</p>
     </div>
     <p class="caption"><b>Table 10.</b> CCT-20, the 8,255 test clips of 9 new locations, clip accuracy (%) with balanced
     accuracy (the mean of the per-species accuracies) and encoder time per clip on my laptop under it, mean of 3 seeds.
@@ -471,6 +485,9 @@
     a method. The last two rows count the clips with a box where a taken look holds at least half of the animal (from
     the test boxes, only to describe what happened).</p>
     <div class="table-container">__CCT2__</div>
+    <p class="caption"><b>Table 12.</b> CCT-20 run again with the vote fix, the same clips, seeds and settings as
+    Table 10. The plain glance never divided by a prior, so it is the same as in Table 10.</p>
+    <div class="table-container">__CCT3__</div>
   </div>
 </section>
 
@@ -499,7 +516,7 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 59 tests, no data needed
+.venv/bin/python -m pytest                          # 61 tests, no data needed
 .venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
 .venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
 # full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,

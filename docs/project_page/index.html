@@ -82,9 +82,9 @@
           midpoint method, at 2.3&ndash;3.0 times the encoder time of the glance. On DDR retina photos the looks do not
           help, also not when they are cut from the original photos, and I explain why I think that is. On the
           speed-limit benchmark of the attention-sampling papers the looks find the sign, but at 2&times; they cannot
-          read it, and 747 training photos are too few for the heads. On Caltech Camera Traps the looks still find
-          the animal, but the method falls below a plain glance, because eq. (1) divides by the training prior once per
-          vote and the new places have a different mix of species.</p>
+          read it, and 747 training photos are too few for the heads. On Caltech Camera Traps the first test failed
+          and showed a bug in how I build a vote. With it fixed and the test run again, two looks beat a plain glance by
+          5 to 11 points on locations the method never saw.</p>
         </div>
       </div>
     </div>
@@ -547,7 +547,9 @@
       and then fail on a new drive. A strongly regularised logistic regression on the same glance features gets only
       65 to 72%, about the share of photos with no sign. The published methods train whole networks on 100&nbsp;px
       patches at full resolution and reach 91 to 98.5%. So this test marks where the method stops: the object has to
-      be readable in a 2&times; crop, and the heads need more than a few hundred training images.</p>
+      be readable in a 2&times; crop, and the heads need more than a few hundred training images. Run again with
+      the vote fix of the next section, the final method reaches 70.3% (CLIP) and 68.6% (SigLIP&nbsp;2), above
+      answering "no sign" every time, while DINOv2 and DINOv3 stay at 56%.</p>
     </div>
     <p class="caption"><b>Table 8.</b> Speed limits, the 684 test photos, accuracy (%) with balanced accuracy (the mean
     of the four per-class accuracies) and encoder time per photo on my laptop under it, mean of 3 seeds. Differences
@@ -558,7 +560,7 @@
     photos where a taken look holds at least half of the sign (from the test boxes, only to describe what happened).</p>
     <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>2 random looks</td><td>47.6<span>bal. 37.7</span></td><td>47.3<span>bal. 36.2</span></td><td>59.0<span>bal. 49.6</span></td><td>48.5<span>bal. 51.8</span></td></tr><tr><td>2 looks by attention (B3)</td><td>47.4<span>bal. 36.0</span></td><td>45.8<span>bal. 33.0</span></td><td>55.9<span>bal. 45.0</span></td><td>&ndash;</td></tr><tr><td><b>2 looks by EIG</b></td><td>45.5<span>bal. 31.8</span></td><td>45.7<span>bal. 33.6</span></td><td>60.0<span>bal. 50.5</span></td><td>49.2<span>bal. 51.2</span></td></tr><tr><td>Every crop</td><td>47.6<span>bal. 28.2</span></td><td>51.4<span>bal. 32.3</span></td><td>63.3<span>bal. 46.9</span></td><td>53.6<span>bal. 45.6</span></td></tr><tr><td>Best pair of looks*</td><td>81.9<span>bal. 64.6</span></td><td>82.1<span>bal. 63.1</span></td><td>85.7<span>bal. 71.0</span></td><td>87.6<span>bal. 74.1</span></td></tr><tr><td>EIG minus random (points)</td><td>-2.2<span>[-4.4, -0.1]</span></td><td>-1.6<span>[-3.2, +0.0]</span></td><td>+1.0<span>[-0.6, +2.5]</span></td><td>+0.7<span>[-1.1, +2.5]</span></td></tr><tr><td>EIG minus attention (points)</td><td>-1.9<span>[-4.2, +0.2]</span></td><td>-0.0<span>[-1.9, +1.9]</span></td><td>+4.1<span>[+1.6, +6.7]</span></td><td>&ndash;</td></tr><tr><td>Best pair minus EIG (points)</td><td>+36.5<span>[+31.2, +41.9]</span></td><td>+36.4<span>[+30.2, +42.2]</span></td><td>+25.7<span>[+20.6, +30.8]</span></td><td>+38.5<span>[+32.4, +44.2]</span></td></tr><tr><td>A random look finds the sign (%)</td><td>69%</td><td>69%</td><td>69%</td><td>69%</td></tr><tr><td>A look by EIG finds the sign (%)</td><td>96%</td><td>93%</td><td>96%</td><td>97%</td></tr></tbody></table></div>
 
-    <h3 class="title is-4" id="cct">Caltech Camera Traps: the looks find the animal, but eq. (1) breaks on new places</h3>
+    <h3 class="title is-4" id="cct">Caltech Camera Traps: a failed test, a bug in my votes, and the test again</h3>
     <div class="content has-text-justified">
       <p>The fourth test is CCT-20 (Beery, Van Horn and Perona, 2018), camera-trap photos from 20 locations in the
       American Southwest, split by other people to measure how well a model carries over to new places. After the first
@@ -581,9 +583,21 @@
       the mix of species changes a lot between locations, the heads come out nearly flat on the new location
       (temperatures of 3 to 6), and badger and fox are 0.02 to 0.04% of the training prior. A flat vote then favours
       badger over bobcat by about 5 nats per frame, and more votes make it worse. Every crop gets 18 to 28%, and with
-      memory the DINOv2 glance names badger on two thirds of the test clips. So this test adds a condition to the ones
-      the other tests found: the votes have to be calibrated for the prior they divide by. Estimating the mix of
-      species at a new location from its unlabelled clips is what I would try next.</p>
+      memory the DINOv2 glance names badger on two thirds of the test clips.</p>
+      <p>The flat heads pointed to a mistake in my derivation. A linear head's logits are
+      log&nbsp;p(f|y)&nbsp;+&nbsp;log&nbsp;&pi;(y), and temperature scaling divides all of it by T, so a calibrated head
+      assumes &pi;<sup>1/T</sup>, not &pi;. Dividing its output by &pi; leaves (1&nbsp;&minus;&nbsp;1/T)&nbsp;log&nbsp;&pi;
+      in every vote. On iWildCam T was about 1.25 and this extra term was small. Here T is 3 to 6. The fix is to divide
+      each vote by &pi;<sup>1/T</sup> of its own head (<a
+      href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/vote_fix.md">write-up</a>). It has nothing
+      to fit. I checked it only on photos outside the test: on the iWildCam development cameras it changes nothing
+      (81.0 to 81.1% for DINOv2), and on a training location of CCT-20 that no head or scalar had seen it lifts the
+      final method from 32&ndash;54% to 59&ndash;72%. Then I committed it and ran the CCT-20 test once more, with
+      nothing else changed (Table 12). The prediction now holds for all four families, the final method is 5.5 to
+      11.2 points above the plain glance with every interval above 0, and visit memory helps again. It ties the large
+      encoder on every frame, and on these short clips (2.6 frames) that baseline is also cheaper. These are repeated runs on test clips I had
+      already seen, so Table 10 stays the result of the test as committed and Table 12 is the result after the bug
+      fix.</p>
     </div>
     <p class="caption"><b>Table 10.</b> CCT-20, the 8,255 test clips of 9 new locations, clip accuracy (%) with balanced
     accuracy (the mean of the per-species accuracies) and encoder time per clip on my laptop under it, mean of 3 seeds.
@@ -595,6 +609,9 @@
     a method. The last two rows count the clips with a box where a taken look holds at least half of the animal (from
     the test boxes, only to describe what happened).</p>
     <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Glance only (eq. 1)</td><td>45.7<span>memory 20.6</span></td><td>28.0<span>memory 13.5</span></td><td>46.8<span>memory 23.8</span></td><td>52.1<span>memory 34.0</span></td></tr><tr><td>2 random looks</td><td>50.4<span>memory 35.6</span></td><td>39.2<span>memory 26.5</span></td><td>43.1<span>memory 26.9</span></td><td>50.0<span>memory 36.6</span></td></tr><tr><td>2 looks by motion (B2)</td><td>57.2<span>memory 43.0</span></td><td>50.0<span>memory 35.1</span></td><td>46.8<span>memory 31.5</span></td><td>56.6<span>memory 43.2</span></td></tr><tr><td>2 looks by attention (B3)</td><td>59.3<span>memory 46.8</span></td><td>57.1<span>memory 43.8</span></td><td>43.0<span>memory 26.6</span></td><td>&ndash;</td></tr><tr><td><b>2 looks by EIG</b></td><td>59.2<span>memory 46.4</span></td><td>52.3<span>memory 39.5</span></td><td>38.9<span>memory 26.6</span></td><td>50.2<span>memory 38.1</span></td></tr><tr><td>Every crop</td><td>28.4<span>memory 25.9</span></td><td>27.2<span>memory 25.0</span></td><td>18.0<span>memory 16.1</span></td><td>20.5<span>memory 18.4</span></td></tr><tr><td>Best pair of looks*</td><td>79.3</td><td>71.4</td><td>60.3</td><td>71.2</td></tr><tr><td>EIG minus random (points)</td><td>+8.7<span>[+6.1, +11.9]</span></td><td>+13.0<span>[+7.3, +19.0]</span></td><td>-4.2<span>[-6.0, -2.1]</span></td><td>+0.2<span>[-2.4, +2.1]</span></td></tr><tr><td>Best pair minus EIG (points)</td><td>+20.1<span>[+12.6, +27.8]</span></td><td>+19.1<span>[+12.7, +25.7]</span></td><td>+21.4<span>[+13.9, +29.7]</span></td><td>+21.0<span>[+14.6, +27.8]</span></td></tr><tr><td>A random look finds the animal (%)</td><td>49%</td><td>49%</td><td>49%</td><td>49%</td></tr><tr><td>A look by EIG finds the animal (%)</td><td>88%</td><td>88%</td><td>85%</td><td>86%</td></tr></tbody></table></div>
+    <p class="caption"><b>Table 12.</b> CCT-20 run again with the vote fix, the same clips, seeds and settings as
+    Table 10. The plain glance never divided by a prior, so it is the same as in Table 10.</p>
+    <div class="table-container"><table class="table results-table"><thead><tr><th></th><th>DINOv2</th><th>DINOv3</th><th>CLIP</th><th>SigLIP 2</th></tr></thead><tbody><tr><td>Vanilla: glance only</td><td>65.7<span>bal. 45.2, 9&nbsp;ms</span></td><td>60.6<span>bal. 38.4, 9&nbsp;ms</span></td><td>52.9<span>bal. 35.9, 7&nbsp;ms</span></td><td>54.7<span>bal. 36.4, 8&nbsp;ms</span></td></tr><tr><td>Method as proposed, 2 looks</td><td>71.9<span>bal. 49.0, 22&nbsp;ms</span></td><td>66.8<span>bal. 45.0, 22&nbsp;ms</span></td><td>60.1<span>bal. 40.9, 18&nbsp;ms</span></td><td>62.2<span>bal. 40.9, 20&nbsp;ms</span></td></tr><tr><td>Midpoint method, 2 looks</td><td>74.8<span>bal. 53.7, 22&nbsp;ms</span></td><td>73.7<span>bal. 50.0, 22&nbsp;ms</span></td><td>61.9<span>bal. 42.9, 18&nbsp;ms</span></td><td>62.4<span>bal. 42.8, 20&nbsp;ms</span></td></tr><tr><td>Glance only, final heads, eq. (1)</td><td>64.8<span>bal. 44.9, 9&nbsp;ms</span></td><td>62.1<span>bal. 39.6, 9&nbsp;ms</span></td><td>54.7<span>bal. 37.8, 7&nbsp;ms</span></td><td>55.8<span>bal. 35.7, 8&nbsp;ms</span></td></tr><tr><td>Plain glance: final heads, frames averaged&dagger;</td><td>65.9<span>bal. 51.6, 9&nbsp;ms</span></td><td>63.7<span>bal. 45.4, 9&nbsp;ms</span></td><td>55.2<span>bal. 40.3, 7&nbsp;ms</span></td><td>55.7<span>bal. 38.0, 8&nbsp;ms</span></td></tr><tr><td><b>Final method, 2 looks</b></td><td>71.4<span>bal. 54.2, 42&nbsp;ms</span></td><td>70.8<span>bal. 52.6, 41&nbsp;ms</span></td><td>66.0<span>bal. 48.4, 38&nbsp;ms</span></td><td>66.9<span>bal. 48.8, 50&nbsp;ms</span></td></tr><tr><td>Final method with visit memory</td><td>72.8<span>bal. 55.0, 42&nbsp;ms</span></td><td>72.0<span>bal. 53.7, 41&nbsp;ms</span></td><td>66.7<span>bal. 48.4, 38&nbsp;ms</span></td><td>68.1<span>bal. 49.3, 50&nbsp;ms</span></td></tr><tr><td>Large encoder on every frame</td><td>73.8<span>bal. 53.5, 25&nbsp;ms</span></td><td>70.6<span>bal. 48.4, 25&nbsp;ms</span></td><td>66.0<span>bal. 45.8, 25&nbsp;ms</span></td><td>62.3<span>bal. 45.1, 39&nbsp;ms</span></td></tr><tr><td>Every frame at 448&nbsp;px (B1)</td><td>76.3<span>bal. 57.0</span></td><td>74.9<span>bal. 52.8</span></td><td>50.2<span>bal. 36.0</span></td><td>48.8<span>bal. 33.2</span></td></tr><tr><td>Final minus vanilla (points)</td><td>+5.7<span>[-0.0, +13.2]</span></td><td>+10.2<span>[+2.3, +20.7]</span></td><td>+13.1<span>[+4.4, +25.1]</span></td><td>+12.3<span>[+3.0, +21.5]</span></td></tr><tr><td>Final minus glance, same heads (points)</td><td>+6.6<span>[+1.8, +13.3]</span></td><td>+8.6<span>[+2.0, +17.9]</span></td><td>+11.3<span>[+4.7, +20.1]</span></td><td>+11.2<span>[+4.5, +17.1]</span></td></tr><tr><td>Final minus plain glance&dagger; (points)</td><td>+5.5<span>[+1.5, +11.7]</span></td><td>+7.0<span>[+1.0, +15.9]</span></td><td>+10.8<span>[+5.0, +17.5]</span></td><td>+11.2<span>[+5.6, +16.1]</span></td></tr><tr><td>Final minus large encoder (points)</td><td>-2.4<span>[-8.6, +3.8]</span></td><td>+0.2<span>[-4.3, +5.6]</span></td><td>+0.0<span>[-4.4, +5.8]</span></td><td>+4.6<span>[-2.7, +13.4]</span></td></tr></tbody></table></div>
   </div>
 </section>
 
@@ -623,7 +640,7 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 59 tests, no data needed
+.venv/bin/python -m pytest                          # 61 tests, no data needed
 .venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
 .venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
 # full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,

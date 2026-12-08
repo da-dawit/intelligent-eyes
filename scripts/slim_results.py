@@ -64,7 +64,7 @@ def cct(root=RES / "final" / "cct"):
     """Like speed(), but each run keeps only what scripts/summarize_cct.py reads from it, and the looks only where it counts them."""
     total, cols = 0, SPEED_COLS[:4] + ["T"] + SPEED_COLS[4:]
     for f in sorted(root.glob("*/seed*/clips.csv.gz")):
-        run = f.parent.parent.name
+        run = f.parent.parent.name.replace("-vpt", "")                     # the runs with the vote fix are slimmed alike
         if run.endswith("-dev"):
             continue
         if run.startswith("plain_glance-"):

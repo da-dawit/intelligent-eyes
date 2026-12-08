@@ -22,5 +22,5 @@ for p in $FAMILIES; do g=${p%%:*}; l=${p##*:}; for s in 0 1 2; do
         echo "midpoint|$g|$g|$s|$MIDPOINT"
         echo "proposed|$g|$g|$s|--held valid"
     fi
-done; done | xargs -P "$JOBS" -I{} bash -c 'IFS="|" read -r n g l s f <<< "{}"; run "$n" "$g" "$l" "$s" "$f"'
+done; done | tr '\n' '\0' | xargs -0 -n 1 -P "$JOBS" bash -c 'IFS="|" read -r n g l s f <<< "$1"; run "$n" "$g" "$l" "$s" "$f"' _      # -I is 255 bytes on macOS
 echo "CCT $(echo "$1" | tr a-z A-Z) DONE"
