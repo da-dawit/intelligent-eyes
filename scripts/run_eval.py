@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from eyes import paths
-from eyes.belief import scores, softmax
+from eyes.belief import scores, softmax, tempered_prior as tempered
 from eyes.boxes import crop_labels, lesion_labels, lesion_terms, load_detections, mixture_votes
 from eyes.cache import load_features
 from eyes.classifier import fit_temperature, train_probe
@@ -54,7 +54,7 @@ def heldout_cameras(train: pd.DataFrame, frac: float, rng) -> set:
     return set(held)
 
 
-def votes_for(rows, feats, probe_g, probe_c, log_prior, log_pi_crop=None, shape=(0.0, 1.0), log_beta=0.0):
+def votes_for(rows, feats, probe_g, probe_c, log_prior, log_pi_crop=None, shape=(0.0, 1.0), log_beta=0.0, log_prior_crop=None):
     """(N, 10, K) votes: glance then the 9 crops, l = log q - log pi.
 
     If the crop classifier has an extra 'empty' class (log_pi_crop given), crop votes are
@@ -67,13 +67,19 @@ def votes_for(rows, feats, probe_g, probe_c, log_prior, log_pi_crop=None, shape=
     D = feats["crops"].shape[2]                  # the looks may come from another encoder than the glance
     lg = probe_g.log_probs(feats["g"][rows]) - log_prior
     lc = probe_c.log_probs(feats["crops"][rows].reshape(-1, D)).reshape(N, 9, -1)
-    if log_pi_crop is None:
-        lc = lc - log_prior
+    if log_pi_crop is None:                      # every crop has the clip's label: the crop head's own mix, or pi
+        lc = lc - (log_prior if log_prior_crop is None else log_prior_crop)
     else:
         eps, gain = shape
         K = lc.shape[-1] - 1
         lc = gain * mixture_votes(lc, np.log((1 - eps) * np.exp(log_pi_crop) + eps / K), log_beta)
     return np.concatenate([lg[:, None], lc], axis=1).astype(np.float32)
+
+
+def held_prior(log_q):
+    """log of the class mix a calibrated head assumes: the mean of q over the held-out rows, renormalised."""
+    m = np.exp(log_q).mean(0)
+    return np.log(m / m.sum())
 
 
 def crop_q_empty(rows, feats, probe_c, K):
@@ -283,6 +289,26 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     probe_c.temperature = fit_temperature(lc_h[ok_c], yh_c[ok_c])
     acc_g = float(np.mean(probe_g.logits(feats["g"][hr]).argmax(1) == hy))
     acc_c = float(np.mean(lc_h[ok_c].argmax(1) == yh_c[ok_c]))
+    log_lead = log_prior                  # the prior eq. (1) starts from (and memory falls back to)
+    log_prior_crop = None                 # what a crop vote divides by when every crop has the clip's label (None: pi)
+    log_pi_crop_train = log_pi_crop
+    if args.vote_prior == "tempered":
+        # A vote must divide by the class mix its head carries. Temperature scaling divides the logits, and with them
+        # log pi, by T, so the head carries pi^(1/T). Dividing by pi itself takes log pi away (1 - 1/T) times too often,
+        # once per vote. eq. (1) still starts from pi, once.
+        log_prior = tempered(log_lead, probe_g.temperature)
+        if log_pi_crop is not None and args.crop_labels == "boxes":
+            log_pi_crop = tempered(log_pi_crop, probe_c.temperature)
+        elif log_pi_crop is None:
+            log_prior_crop = tempered(log_lead, probe_c.temperature)
+    elif args.vote_prior != "train":
+        # held: the mix a head calibrated on the held-out photos assumes there, the mean of q (no labels needed)
+        log_prior = held_prior(probe_g.log_probs(feats["g"][hr]))
+        if log_pi_crop is not None and args.crop_labels == "boxes":
+            log_pi_crop = held_prior(probe_c.log_probs(feats["crops"][hr].reshape(-1, Dc))[:, :K])
+        elif log_pi_crop is None:
+            log_prior_crop = held_prior(probe_c.log_probs(feats["crops"][hr].reshape(-1, Dc)))
+        log_lead = log_prior if args.vote_prior == "held" else log_lead
 
     # gated fusion, where a look enters eq. (1) only if its crop shows the animal.
     # R itself (A, rho, lam, tau) is then fitted on the looks that show the animal.
@@ -297,7 +323,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     if content is not None and args.vote_shape == "fit":
         shape, shape_table = choose_vote_shape(held_df, feats, probe_g, probe_c, log_prior, log_pi_crop, seed,
                                                gate=gate_h)
-    votes_h = votes_for(hr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta)
+    votes_h = votes_for(hr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta, log_prior_crop)
     preview = None
     if args.predictor == "preview":
         if content is None:
@@ -310,7 +336,13 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
                               weights=None if crop_w is None else crop_w[use])
         lu_h = probe_u.logits(preview_x(hr))
         probe_u.temperature = fit_temperature(lu_h[ok_c], yh_c[ok_c])
-        preview = (probe_u, log_pi_crop)
+        if args.vote_prior == "train":
+            pi_u = log_pi_crop
+        elif args.vote_prior == "tempered":
+            pi_u = tempered(log_pi_crop_train, probe_u.temperature)
+        else:
+            pi_u = held_prior(probe_u.log_probs(preview_x(hr))[:, :K])
+        preview = (probe_u, pi_u)
     Xh = predictor_inputs(hr, feats, preview, log_beta)
     Yh = votes_h[:, 1:].reshape(-1, K)
     # cross-validation groups of eq. (2): cameras, or clips when the scalars come from fewer than 5 cameras
@@ -342,14 +374,14 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     branch_h = animal_branch(hr, feats, preview, shape, probe_w) if preview is not None else None
     held_clips = build_clips(held_df, votes_h, mu_h, feats["thumb"][hr], feats["attn"][hr] if "attn" in feats else None,
                              branch=branch_h, gate=gate_h, times=args.times, vote_empty=vote_empty)
-    lam, nll_table = choose_shrinkage(held_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
-    lam_ov, nll_ov = choose_shrinkage(held_clips, overlap_correlation(), rho, log_prior, pred.sigma2, seed=seed)
+    lam, nll_table = choose_shrinkage(held_clips, A_fit, rho, log_lead, pred.sigma2, seed=seed)
+    lam_ov, nll_ov = choose_shrinkage(held_clips, overlap_correlation(), rho, log_lead, pred.sigma2, seed=seed)
     tau, tau_table = 0.0, {}
     if args.crop_effect == "fit":                      # shared crop error, fitted with lam
-        lam, tau, tau_table = choose_R(held_clips, A_fit, rho, log_prior, pred.sigma2, seed=seed)
-    model = Model(shrink(A_fit, lam), rho, log_prior, pred.sigma2, tau=tau)
-    models = {"R": model, "I": Model.independent(log_prior, pred.sigma2),
-              "overlap": Model(shrink(overlap_correlation(), lam_ov), rho, log_prior, pred.sigma2)}
+        lam, tau, tau_table = choose_R(held_clips, A_fit, rho, log_lead, pred.sigma2, seed=seed)
+    model = Model(shrink(A_fit, lam), rho, log_lead, pred.sigma2, tau=tau)
+    models = {"R": model, "I": Model.independent(log_lead, pred.sigma2),
+              "overlap": Model(shrink(overlap_correlation(), lam_ov), rho, log_lead, pred.sigma2)}
     eps, eps_table = choose_eps(held_clips, model, budget=max(BUDGETS), seed=seed)
     if preview is not None:
         eps_mix, _ = choose_eps(held_clips, model, budget=max(BUDGETS), seed=seed, rule="eig_mix")
@@ -368,7 +400,9 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
         probe_h = train_probe(hires[fit_df["row"].values].astype(np.float32), fit_df["label"].values, K, seed=seed,
                               weight_decay=args.probe_wd, epochs=args.probe_epochs, weights=row_w)
         probe_h.temperature = fit_temperature(probe_h.logits(hires[hr]), hy)
-        lv = (probe_h.log_probs(hires[hr]) - log_prior)[:, None]                  # (N, 1, K)
+        log_prior_h = (log_prior if args.vote_prior == "train" else tempered(log_lead, probe_h.temperature)
+                       if args.vote_prior == "tempered" else held_prior(probe_h.log_probs(hires[hr])))
+        lv = (probe_h.log_probs(hires[hr]) - log_prior_h)[:, None]                  # (N, 1, K)
         rho_h, _ = fit_rho(class_conditional_residuals(lv, hy, K), held_df["clip_id"].values,
                            held_df["frame_idx"].values)
         acc_h = float(np.mean(probe_h.logits(hires[hr]).argmax(1) == hy))
@@ -377,7 +411,7 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
 
     # test clips
     tr = test_df["row"].values
-    votes_t = votes_for(tr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta)
+    votes_t = votes_for(tr, feats, probe_g, probe_c, log_prior, log_pi_crop, shape, log_beta, log_prior_crop)
     mu_t = np.zeros_like(votes_t)
     Xt = predictor_inputs(tr, feats, preview, log_beta)
     mu_t[:, 1:] = pred.predict(Xt).reshape(len(tr), 9, K)
@@ -469,10 +503,10 @@ def run_seed(frames, feats, hires, seed, out_dir, args, content=None):
     print(f"    {'pairs (metric 4)':18s} {time.time() - t1:6.1f}s", flush=True)
 
     if hires is not None and not args.quick:
-        lv_t = probe_h.log_probs(hires[tr]) - log_prior                          # (N, K)
+        lv_t = probe_h.log_probs(hires[tr]) - log_prior_h                          # (N, K)
         for cid, idx in test_df.groupby("clip_id", sort=False).indices.items():
             idx = np.sort(idx)
-            p = softmax(scores(lv_t[idx], frame_correlation(len(idx), rho_h), log_prior))
+            p = softmax(scores(lv_t[idx], frame_correlation(len(idx), rho_h), log_prior_h if args.vote_prior in ("train", "held") else log_lead))
             y = int(test_df["label"].iloc[idx[0]])
             rows.append(("hires", 0, cid, int(test_df["camera"].iloc[idx[0]]), len(idx), y, int(p.argmax()),
                          int(p.argmax()) == y, float(p.max()), float(p[y]), 4 * len(idx), "", False))
@@ -551,6 +585,11 @@ def main():
                     help="with --crop-labels boxes: fit the prior softening and gain of crop votes on held-out")
     ap.add_argument("--predictor", choices=["ridge", "preview"], default="ridge",
                     help="preview: add the glance-preview classifier's guess of the vote to eq. (2)")
+    ap.add_argument("--vote-prior", choices=["train", "tempered", "held", "held-votes"], default="train",
+                    help="held: every vote divides by the class mix its calibrated head assumes on the held-out photos "
+                         "(the mean of q there) instead of the training mix, and eq. (1) starts from the glance's one. "
+                         "held-votes: the same votes, but eq. (1) starts from the training mix. "
+                         "tempered: every vote divides by pi^(1/T) of its own head, eq. (1) starts from pi")
     ap.add_argument("--md", default=str(paths.DATA / "raw" / "iwildcam_mdv4" / "iwildcam2022_mdv4_detections.json"))
     args = ap.parse_args()
 
@@ -587,7 +626,7 @@ def main():
                + ("-shaped" if args.vote_shape == "fit" else "") + ("-gated" if args.fusion == "gated" else "") + ("-tau" if args.crop_effect == "fit" else ""))
         print(f"crop labels from {args.crop_labels}: {np.mean(content == 1):.1%} animal or lesion, {np.mean(content == 0):.1%} empty, "
               f"{np.mean(content == -1):.1%} unusable")
-    tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-ep{args.probe_epochs}" if args.probe_epochs != 25 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "") + ("-cal" if args.calibrate else "")
+    tag += ("-mem" if args.memory else "") + (f"-wd{args.probe_wd:g}" if args.probe_wd != 1e-4 else "") + (f"-ep{args.probe_epochs}" if args.probe_epochs != 25 else "") + (f"-bal{args.balance:g}" if args.balance > 0 else "") + ("-cal" if args.calibrate else "") + {"train": "", "held": "-vph", "held-votes": "-vpv", "tempered": "-vpt"}[args.vote_prior]
     if args.held == "valid":
         tag += "-val"
     if args.dev:

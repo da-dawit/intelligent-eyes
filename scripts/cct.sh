@@ -9,10 +9,10 @@ BOXES="--held valid --crop-labels boxes --md $D/processed/cct/boxes.json --predi
 FINAL="$BOXES --calibrate --fusion gated --crop-effect none --balance 1 --memory"
 MIDPOINT="$BOXES --fusion gated --crop-effect fit"
 run() {   # run NAME GLANCE LOOK SEED FLAGS
-    OMP_NUM_THREADS=$THREADS MKL_NUM_THREADS=$THREADS "$PY" scripts/run_eval.py --dataset cct --encoder "$2" --look-encoder "$3" --seeds "$4" $5 \
-        > "$L/cct_$1_$2_$3_s$4.log" 2>&1 && echo "ok   $1 $2 $3 $4" || echo "FAIL $1 $2 $3 $4"
+    OMP_NUM_THREADS=$THREADS MKL_NUM_THREADS=$THREADS "$PY" scripts/run_eval.py --dataset cct --encoder "$2" --look-encoder "$3" --seeds "$4" $5 ${EXTRA:-} \
+        > "$L/cct_$1_$2_$3_s$4${EXTRA:+_fix}.log" 2>&1 && echo "ok   $1 $2 $3 $4" || echo "FAIL $1 $2 $3 $4"
 }
-export -f run; export PY L THREADS
+export -f run; export PY L THREADS EXTRA
 for p in $FAMILIES; do g=${p%%:*}; l=${p##*:}; for s in 0 1 2; do
     if [ "$1" = dev ]; then
         echo "dev|$g|$l|$s|$FINAL --dev"

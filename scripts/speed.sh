@@ -9,10 +9,10 @@ BOXES="--crop-labels boxes --md $D/processed/speed/boxes.json --predictor previe
 FINAL="$BOXES --calibrate --fusion gated --crop-effect none --balance 1"
 MIDPOINT="$BOXES --fusion gated --crop-effect fit"
 run() {   # run NAME GLANCE LOOK SEED FLAGS
-    OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 "$PY" scripts/run_eval.py --dataset speed --encoder "$2" --look-encoder "$3" --seeds "$4" $5 \
-        > "$L/speed_$1_$2_$3_s$4.log" 2>&1 && echo "ok   $1 $2 $3 $4" || echo "FAIL $1 $2 $3 $4"
+    OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 "$PY" scripts/run_eval.py --dataset speed --encoder "$2" --look-encoder "$3" --seeds "$4" $5 ${EXTRA:-} \
+        > "$L/speed_$1_$2_$3_s$4${EXTRA:+_fix}.log" 2>&1 && echo "ok   $1 $2 $3 $4" || echo "FAIL $1 $2 $3 $4"
 }
-export -f run; export PY L
+export -f run; export PY L EXTRA
 for p in $FAMILIES; do g=${p%%:*}; l=${p##*:}; for s in 0 1 2; do
     if [ "$1" = dev ]; then
         echo "dev|$g|$l|$s|$FINAL --dev"

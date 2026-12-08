@@ -51,6 +51,7 @@ def found(runs, m, holds):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", action="store_true", help="the check on the scalar location (final flags only)")
+    ap.add_argument("--fixed", action="store_true", help="the runs with the vote fix (docs/vote_fix.md), writes cct_fixed.md")
     args = ap.parse_args()
     lat = json.load(open(paths.RESULTS / "latency_mac.json"))
     frames = pd.read_csv(paths.processed("cct") / "frames.csv")
@@ -60,14 +61,16 @@ def main():
         if row.any():
             holds.setdefault(c, {})[f] = row
 
-    R = {g: dict(proposed=runs_of(g + "-val", args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau-val", args.dev),
-                 final=runs_of(f"{g}_{l}{FLAGS}", args.dev), large=runs_of(l + FLAGS, args.dev), plain=runs_of(f"plain_glance-{g}", args.dev)) for g, l in PAIRS}
+    V = "-vpt" if args.fixed else ""
+    fl = FLAGS.replace("-val", V + "-val")
+    R = {g: dict(proposed=runs_of(g + V + "-val", args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau" + V + "-val", args.dev),
+                 final=runs_of(f"{g}_{l}{fl}", args.dev), large=runs_of(l + fl, args.dev), plain=runs_of(f"plain_glance-{g}", args.dev)) for g, l in PAIRS}
     some = next(r for f in R.values() for r in f.values() if r)
     first = some[next(iter(some))]
     n, T = first.query("method == 'glance'").clip_id.nunique(), first.query("method == 'glance'")["T"].mean()
     where = "the scalar location, half fits and half is scored (a check that the code runs)" if args.dev else "the test clips of the 9 new locations"
     head = lambda h: ["| " + h + " | " + " | ".join(NAMES[g] for g, _ in PAIRS) + " |", "|---|" + "---|" * len(PAIRS)]
-    L = [f"# CCT-20 ({'dev check' if args.dev else 'test'}, docs/cct_protocol.md)\n",
+    L = [f"# CCT-20 ({'dev check' if args.dev else 'test'}{', run again with the vote fix of docs/vote_fix.md' if args.fixed else ''}, docs/cct_protocol.md)\n",
          f"{n} clips, {where}, {T:.2f} frames per clip. Accuracy / balanced accuracy (%), mean of 3 seeds. Encoder time "
          "per clip on my laptop. Differences in points with the 95% interval from resampling the locations.\n"]
 
@@ -139,7 +142,7 @@ def main():
 
     text = "\n".join(L)
     print(text)
-    out = paths.RESULTS / "cct" / ("cct_dev.md" if args.dev else "cct.md")
+    out = paths.RESULTS / "cct" / ("cct_dev.md" if args.dev else "cct_fixed.md" if args.fixed else "cct.md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text + "\n")
 

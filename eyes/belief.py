@@ -24,6 +24,18 @@ def entropy(p: np.ndarray, axis: int = -1) -> np.ndarray:
     return -np.sum(np.where(p > 0, p * np.log(np.clip(p, 1e-300, None)), 0.0), axis=axis)
 
 
+def tempered_prior(log_prior: np.ndarray, T: float) -> np.ndarray:
+    """The class mix a head carries after temperature scaling: pi^(1/T), renormalised.
+
+    A head trained with class mix pi has logits log p(f|y) + log pi(y) + c(f). Temperature scaling divides all of it
+    by T, so q_T(y|f) is proportional to p(f|y)^(1/T) pi(y)^(1/T). The vote that leaves only the evidence is
+    log q_T - log pi^(1/T). Dividing by pi itself takes (1 - 1/T) log pi away once per vote, which in eq. (1)
+    adds up to a push toward rare classes that grows with the number of votes.
+    """
+    z = np.asarray(log_prior, dtype=float) / T
+    return z - np.logaddexp.reduce(z)
+
+
 def votes_from_log_probs(log_q: np.ndarray, log_prior: np.ndarray) -> np.ndarray:
     """l(y) = log q(y | f) - log pi(y)."""
     return log_q - log_prior

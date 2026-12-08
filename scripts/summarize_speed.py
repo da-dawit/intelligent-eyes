@@ -92,18 +92,20 @@ def found(runs, m, holds):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dev", action="store_true", help="the check on training sequences (final flags only)")
+    ap.add_argument("--fixed", action="store_true", help="the runs with the vote fix (docs/vote_fix.md), writes speed_fixed.md")
     args = ap.parse_args()
     lat = json.load(open(paths.RESULTS / "latency_mac_ddr.json"))
     frames = pd.read_csv(paths.processed("speed") / "frames.csv")
     content = crop_labels(frames, load_detections(paths.processed("speed") / "boxes.json"))
     holds = dict(zip(frames.clip_id, content == 1))
 
-    R = {g: dict(proposed=runs_of(g, args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau", args.dev),
-                 final=runs_of(f"{g}_{l}{FLAGS}", args.dev), large=runs_of(l + FLAGS, args.dev)) for g, l in PAIRS}
+    V = "-vpt" if args.fixed else ""
+    R = {g: dict(proposed=runs_of(g + V, args.dev), midpoint=runs_of(g + "-boxes-preview-gated-tau" + V, args.dev),
+                 final=runs_of(f"{g}_{l}{FLAGS}{V}", args.dev), large=runs_of(l + FLAGS + V, args.dev)) for g, l in PAIRS}
     some = next(r for f in R.values() for r in f.values() if r)
     n = some[next(iter(some))].query("method == 'glance'").clip_id.nunique()
     where = "training sequences held out as a dev set (a check that the code runs)" if args.dev else "the 684 test photos of Set2"
-    L = [f"# Speed limits ({'dev check' if args.dev else 'test'}, docs/speed_protocol.md)\n",
+    L = [f"# Speed limits ({'dev check' if args.dev else 'test'}{', run again with the vote fix of docs/vote_fix.md' if args.fixed else ''}, docs/speed_protocol.md)\n",
          f"{n} photos, {where}. Accuracy / balanced accuracy (%), mean of 3 seeds. Encoder time per photo on my laptop. "
          "Differences in points with the 95% interval from resampling the recording sequences.\n"]
 
@@ -158,7 +160,7 @@ def main():
 
     text = "\n".join(L)
     print(text)
-    out = paths.RESULTS / "speed" / ("speed_dev.md" if args.dev else "speed.md")
+    out = paths.RESULTS / "speed" / ("speed_dev.md" if args.dev else "speed_fixed.md" if args.fixed else "speed.md")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(text + "\n")
 

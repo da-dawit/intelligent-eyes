@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--look-encoder", required=True, help="only to drop the same unreadable frames as the final run")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--dev", action="store_true", help="the scalar location, half fits and half is scored")
+    ap.add_argument("--held", choices=["valid", "train"], default="valid",
+                    help="train: as run_eval --dev without --held valid, heads on 8 training locations, one more scored")
     args = ap.parse_args()
 
     frames = pd.read_csv(paths.processed("cct") / "frames.csv")
@@ -49,14 +51,21 @@ def main():
         rng = np.random.default_rng(seed)                 # the same draws as run_eval.run_seed with --held valid
         f = frames[frames.groupby("clip_id")["ok"].transform("all")].reset_index(drop=True)
         train = f[f["split"] == "train"]
-        heldout_cameras(train, 0.10, rng)
+        held_cams = heldout_cameras(train, 0.10, rng)
+        if args.held == "train":
+            rest = train[~train["camera"].isin(held_cams)]
+            dev_cams = heldout_cameras(rest, 0.10 / 0.90, rng)
+            train = rest[~rest["camera"].isin(dev_cams)]
         classes = np.sort(train["y_clip"].unique())
         K = len(classes)
         f = f.assign(label=f["y_clip"].map({y: i for i, y in enumerate(classes)}).fillna(-1).astype(int))
         fit_df = f.loc[train.index]
         val = f[(f["split"] == "valid") & (f["label"] >= 0)]
         held_df, test_df = val, f[(f["split"] == "test") & (f["label"] >= 0)]
-        if args.dev:
+        if args.held == "train":
+            held_df = f[f["camera"].isin(held_cams) & (f["split"] == "train") & (f["label"] >= 0)]
+            test_df = f[f["camera"].isin(dev_cams) & (f["split"] == "train") & (f["label"] >= 0)]
+        elif args.dev:
             half = rng.permutation(val["clip_id"].unique())
             first = set(half[: len(half) // 2])
             held_df, test_df = val[val["clip_id"].isin(first)], val[~val["clip_id"].isin(first)]
@@ -88,7 +97,7 @@ def main():
         out = pd.DataFrame(dict(method="glance_plain", draw=0, clip_id=s.index, camera=meta["camera"].values, T=meta["T"].values,
                                 label=lab.values, pred=pred, correct=pred == lab.values, conf=p.max(1),
                                 p_true=p[np.arange(len(p)), lab.values], passes=meta["T"].values, looks="", stopped=False))
-        d = paths.RESULTS / "cct" / (f"plain_glance-{args.encoder}" + ("-dev" if args.dev else "")) / f"seed{seed}"
+        d = paths.RESULTS / "cct" / (f"plain_glance-{args.encoder}" + ("-train" if args.held == "train" else "") + ("-dev" if args.dev else "")) / f"seed{seed}"
         d.mkdir(parents=True, exist_ok=True)
         out.to_csv(d / "clips.csv.gz", index=False)
 
