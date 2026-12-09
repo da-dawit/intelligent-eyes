@@ -2,7 +2,8 @@
 
     EYES_RESULTS=results/final python scripts/make_figures.py --midpoint results --latency latency.json --out docs/figures
 
-results.pdf   a: proposal, midpoint and final method. b: accuracy against encoder time. c: one change removed at a time
+results.pdf   a: proposal, midpoint and final method. b: accuracy against encoder time (bars: range over the 3 seeds).
+              c: one change removed at a time (lines: 95% intervals over the test cameras)
 failures.pdf  a: accuracy by animal size. b: what choosing adds by animal size. c: accuracy by clip length
 memory.pdf    a: how long a visit lasts (training cameras). b: accuracy by the time since the last clip of the camera
 """
@@ -49,14 +50,21 @@ def acc(runs, m):
     return table(runs, m).groupby("seed").ok.mean().mean()
 
 
+def seed_range(runs, m):
+    """(mean, lowest, highest) accuracy over the seeds, for the bars of a and b."""
+    a = table(runs, m).groupby("seed").ok.mean()
+    return a.mean(), a.min(), a.max()
+
+
 def fig_results(F, old_root, lat, out):
     fig, (a, b, c) = plt.subplots(1, 3, figsize=(7.1, 2.15), layout="constrained", gridspec_kw={"width_ratios": [1.0, 1.15, 1.2]})
     fig.get_layout_engine().set(w_pad=0.05, wspace=0.05)
     for g, _ in PAIRS:                                                  # a: the three versions with two looks
         if not F[g]:
             continue
-        y = [acc(runs_of(g, False, old_root), "eyes_b2"), acc(runs_of(g + "-boxes-preview-gated-tau", False, old_root), "eyesmix_b2"), acc(F[g], "eyesmix_b2"), acc(F[g], "eyesmix_b2_mem")]
-        a.plot(range(4), y, color=COL[g], marker=MARK[g], label=NAMES[g])
+        z = np.array([seed_range(runs_of(g, False, old_root), "eyes_b2"), seed_range(runs_of(g + "-boxes-preview-gated-tau", False, old_root), "eyesmix_b2"),
+                      seed_range(F[g], "eyesmix_b2"), seed_range(F[g], "eyesmix_b2_mem")])
+        a.errorbar(range(4), z[:, 0], yerr=[z[:, 0] - z[:, 1], z[:, 2] - z[:, 0]], color=COL[g], marker=MARK[g], label=NAMES[g], capsize=1.5, elinewidth=0.8)
     a.set_xticks(range(4), ["as\nproposed", "midpoint", "final, no\nmemory", "final"])
     a.set_xlim(-0.25, 3.25)
     a.set_ylabel("accuracy, 2 looks (%)")
@@ -70,8 +78,8 @@ def fig_results(F, old_root, lat, out):
     for m, name, col, mk in show:
         k = np.mean([(d[d.method == m + "_mem"].passes - d[d.method == m + "_mem"]["T"]).mean() for d in F[g].values()])
         per = lat[l]["all_crops_63"] / 63 if m == "all9" else lat[l]["one_look"]
-        x, y = lat[g]["glance_7"] * T / 7 + k * per, acc(F[g], m + "_mem")
-        b.plot(x, y, color=col, marker=mk, ls="none", ms=8 if mk == "*" else 5)
+        x, (y, lo, hi) = lat[g]["glance_7"] * T / 7 + k * per, seed_range(F[g], m + "_mem")
+        b.errorbar(x, y, yerr=[[y - lo], [hi - y]], color=col, marker=mk, ls="none", ms=8 if mk == "*" else 5, capsize=1.5, elinewidth=0.8)
         dx, dy, ha = dict(eyesmix_stop=(-5, 0, "right"), all9=(0, -10, "center"), eyesmix_b2=(5, 1, "left")).get(m, (6, 0, "left"))
         b.annotate(name, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=7.5)
     b.set_xscale("log")
@@ -89,12 +97,14 @@ def fig_results(F, old_root, lat, out):
             ("guess in eq. (2) (10)*", lambda g, l: f"{g}_{l}-boxes-gated-mem-bal1-cal", "eyes_b2_mem")]
     for i, (name, tag, m) in enumerate(rows):                           # c: one change removed at a time
         vals = []
-        for g, l in PAIRS:
+        for k, (g, l) in enumerate(PAIRS):
             R = F[g] if tag is None else runs_of(tag(g, l), False)
             if F[g] and R and len(table(R, m)):
-                z = diff(R, m, F[g], "eyesmix_b2_mem")[0]
+                z, lo, hi = diff(R, m, F[g], "eyesmix_b2_mem")
                 vals.append(z)
-                c.plot(z, i, color=COL[g], marker=MARK[g], ls="none", ms=3.8, zorder=3)
+                y = i + (k - 1.5) * 0.13                                # the 95% interval over cameras, each encoder on its own line
+                c.plot([lo, hi], [y, y], color=COL[g], lw=0.7, zorder=2)
+                c.plot(z, y, color=COL[g], marker=MARK[g], ls="none", ms=3.4, zorder=3)
         if vals:
             c.barh(i, np.mean(vals), height=0.62, color="#d9e2ec", zorder=1)
             print(f"  ablation {name}: " + ", ".join(f"{v:+.1f}" for v in vals) + f", mean {np.mean(vals):+.1f}")
