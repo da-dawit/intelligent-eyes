@@ -388,7 +388,9 @@
       large encoder. I chose the variant on the official validation photos, which I had never used before, and ran
       the test once. Looks by the large encoder at 896&nbsp;px were not finished when my rented GPU stopped, so I
       chose among the other five. The large encoder at 448&nbsp;px won on validation, and on the test photos it lost
-      too, 0.9 to 2.8 points against the glance and 0.5 to 0.9 points against random looks (Table 7).</p>
+      too, 0.9 to 2.8 points against the glance and 0.5 to 0.9 points against random looks (Table 7). Run again with the <a href="#cct">vote fix</a> and nothing
+      else changed, the looks lost more, 1.6 to 5.5 points against the glance. DDR's crop heads have temperatures
+      below 1 (0.80 to 0.89), so the fixed votes push toward the rare grades.</p>
       <p>My explanation is that a species is in one place, so one good crop shows it. A grade is about the whole
       retina, how many lesions there are and where. A crop with its own vote cannot say that. The whole photo at
       448&nbsp;px in one pass helps the two DINO models by about 3.5 points, which fits this. Quadratic &kappa; goes up

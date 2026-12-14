@@ -2,6 +2,7 @@
 
     python scripts/summarize_ddr2.py dev      every variant on five halves of the validation photos, writes chosen.json and dev.md
     python scripts/summarize_ddr2.py test     the chosen variant on the test photos, writes test.md
+    python scripts/summarize_ddr2.py fix      the same run again with --vote-prior tempered (docs/vote_fix.md), writes vote_fix.md
 
 The variant is the one with the highest accuracy of two EIG looks, averaged over the four encoder families.
 Photos are resampled for the intervals, with the same resample for every seed.
@@ -77,11 +78,15 @@ def dev():
     (OUT / "chosen.json").write_text(json.dumps(dict(eye=eye, size=size, means={f"{e} {s}": v for (e, s), v in means.items()}), indent=1))
 
 
-def test():
+def test(fixed=False):
     c = json.load(open(OUT / "chosen.json"))
-    R = {n: load(tag(s, l, c["eye"], c["size"]), "-val") for s, l, n in FAMILIES}
+    runs = lambda end: {n: load(tag(s, l, c["eye"], c["size"]), end) for s, l, n in FAMILIES}
+    R = runs("-vpt-val" if fixed else "-val")
     N = list(R)
-    out = ["# DDR second attempt, test photos\n", f"Looks by the {c['eye']} encoder at {c['size']} px. Accuracy (%) and quadratic kappa, mean of {len(R[N[0]])} seeds.\n",
+    title = "# DDR second attempt, test photos, with the vote fix\n" if fixed else "# DDR second attempt, test photos\n"
+    note = ("The same run as test.md with `--vote-prior tempered` and nothing else changed (docs/vote_fix.md). "
+            "These test photos were seen before, so it is a repeat after a bug fix, not a fresh test.\n") if fixed else ""
+    out = [title] + ([note] if note else []) + [f"Looks by the {c['eye']} encoder at {c['size']} px. Accuracy (%) and quadratic kappa, mean of {len(R[N[0]])} seeds.\n",
            "| | " + " | ".join(N) + " |", "|---|" + "---|" * len(N)]
     for m, name in METHODS.items():
         out.append(f"| {name} | " + " | ".join(f"{acc(R[n], m):.1f} ({kappa(R[n], m):.3f})" if (R[n][0].method == m).any() else "n/a" for n in N) + " |")
@@ -102,9 +107,15 @@ def test():
     gain, rnd = sum(z[0] >= 2 for z in d["EIG - glance"]), np.mean([z[0] for z in d["EIG - random"]])
     out.append(f"\nEIG gains at least 2 points over the glance for {gain} of 4 encoders (needed: 3). "
                f"EIG minus random looks is {rnd:+.2f} points on average (needed: +1).\n")
+    if fixed:
+        C = runs("-val")
+        out += ["## With the fix minus as committed, points\n", "| | " + " | ".join(N) + " |", "|---|" + "---|" * len(N)]
+        for m in ("glance", "random_b2", "eyes_b2", "all9"):
+            out.append(f"| {METHODS[m]} | " + " | ".join(fmt(interval(per_photo(R[n], m) - per_photo(C[n], m))) for n in N) + " |")
+        out.append("")
     print("\n".join(out))
-    (OUT / "test.md").write_text("\n".join(out))
+    (OUT / ("vote_fix.md" if fixed else "test.md")).write_text("\n".join(out))
 
 
 if __name__ == "__main__":
-    dev() if sys.argv[1] == "dev" else test()
+    dev() if sys.argv[1] == "dev" else test(fixed=sys.argv[1] == "fix")

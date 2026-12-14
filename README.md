@@ -29,9 +29,9 @@ takes 10 to 15 times as long. On my laptop (M5 Pro) the glance at a clip takes 1
 the glance with two looks 49 to 63 ms. Running the large model on every frame instead is slower and 3.6 to 6.2 points
 less accurate (added after the test run). Five of the six success thresholds of my proposal are met. The
 ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
-glance, in two attempts. On the validation photos one head that reads the crops together does beat the
+glance, in two attempts, and run again with the vote fix they lose a little more. On the validation photos one head that reads the crops together does beat the
 glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the test as committed failed (my prediction met for 2 of 4 encoders, the final method 5 to 16 points below a plain glance). It showed a bug: after temperature scaling a head assumes pi^(1/T), but each vote divided by pi, which pushes toward rare species once per vote ([docs/vote_fix.md](docs/vote_fix.md)). With the fix, checked on photos outside the test and then committed, the CCT-20 test run again meets the prediction for 4 of 4 and beats the plain glance by 5.5 to 11.2 points. On the iWildCam test the fix moves the final method by +0.2 to +0.6 points for the four encoders ([results/final/iwildcam/vote_fix.md](results/final/iwildcam/vote_fix.md)). On speed limits the fix brings CLIP and SigLIP 2 above always answering "no sign". Then a fresh test on Wellington Camera Traps (64 new locations, a data set I had not opened, protocol with two predictions committed before encoding): with the fix the final method beats its own glance by 2.7 to 4.1 points and the plain glance by 2.4 to 3.8, and EIG beats random looks by 1.3 to 1.8, so both predictions hold for 4 of 4 encoders. There EIG ties looks chosen by motion, visit memory does not help, and the method is more accurate than the large encoder on every frame (3 of 4) but not cheaper. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
-[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md), and the runs with the vote fix in [results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md), [results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md) and [results/final/wellington/wellington.md](results/final/wellington/wellington.md).
+[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md), and the runs with the vote fix in [results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md), [results/final/ddr2/vote_fix.md](results/final/ddr2/vote_fix.md), [results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md) and [results/final/wellington/wellington.md](results/final/wellington/wellington.md).
 
 ## Quick-run (no data, no GPU)
 
@@ -124,6 +124,9 @@ for e in dinov2l dinov3l clipl siglip2so; do python scripts/cache_zoom.py $B --e
 export EYES_RESULTS=results/final
 bash scripts/ddr2.sh dev && python scripts/summarize_ddr2.py dev      # the choice, on the validation photos
 bash scripts/ddr2.sh test && python scripts/summarize_ddr2.py test    # once, on the test photos
+for p in dinov2:dinov2l dinov3:dinov3l clip:clipl siglip2:siglip2so; do for s in 0 1 2; do   # the same test again with the vote fix
+  python scripts/run_eval.py --dataset ddr2 --held valid --encoder ${p%%:*} --look-encoder ${p##*:}_z448 --seeds $s --vote-prior tempered
+done; done && python scripts/summarize_ddr2.py fix
 python scripts/ddr_joint.py        # afterwards, validation photos only: one head on the glance and the crops together
 ```
 
