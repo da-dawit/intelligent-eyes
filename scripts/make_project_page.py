@@ -91,6 +91,30 @@ def numbers():
     return out
 
 
+def video_stats():
+    """Numbers of the video section. The videos replay DINOv2 with the vote fix (seed 0, the -vpt run), so these do too."""
+    F = load(final_tag("dinov2") + "-vpt", FINAL_ROOT)
+    P = load("dinov2")                                                   # the method as proposed
+    ok = lambda r, m: r[(r.method == m) & (r.seed == "seed0")].groupby("clip_id").correct.mean()
+    x = pd.concat(dict(pg=ok(P, "glance"), pe=ok(P, "eyes_b2"), fg=ok(F, "glance"), fe=ok(F, "eyesmix_b2"),
+                       fm=ok(F, "eyesmix_b2_mem")), axis=1).dropna()
+    return dict(pool=int(((x.pg == 0) & (x.fg == 0) & (x.pe == 0) & (x.fe == 1)).sum()),
+                better=int(((x.fe == 1) & (x.pe == 0)).sum()), worse=int(((x.fe == 0) & (x.pe == 1)).sum()),
+                fixes=int(((x.fm == 1) & (x.fe == 0)).sum()), breaks=int(((x.fm == 0) & (x.fe == 1)).sum()),
+                vs_motion=float(np.mean(acc_seeds(F, "eyesmix_b2") - acc_seeds(F, "motion_b2"))),
+                stop_looks=looks_per_clip(F, "eyesmix_stop"))
+
+
+WORDS = "none one two three four five six".split()
+
+
+def baseline_counts(video_dir):
+    """How many of the baseline videos each rule gets right, in words."""
+    rows = video_rows(video_dir, "baselines.txt")
+    right = np.array([[int(v) for v in r[3].split(",")] for r in rows]).sum(axis=0)
+    return {rule: WORDS[n] for rule, n in zip(rows[0][4].split(","), right)}
+
+
 def look_hits(frames):
     """Share of the 2 looks (3 seeds) that land on a crop holding the animal.
 
@@ -796,6 +820,7 @@ def main():
     looks = {n: (e, r) for n, e, _, r, _ in syn["looks"]}
     lam = {round(x, 2): a9 for x, _, a9 in syn["lam"]}
     vids, num = out / "static" / "videos", [2]                                    # Video 1 is the teaser
+    vs, bc = video_stats(), baseline_counts(vids)
     page = (PAGE_FILE.read_text().replace("__TABLE__", table_html(data))
             .replace("__COST__", cost_html(lat, data, large_runs()))
             .replace("__HISTORY__", history_html(data, hist))
@@ -815,7 +840,15 @@ def main():
             .replace("__GALLERY__", gallery_items(vids, num))
             .replace("__COMPARE__", compare_items(vids, num))
             .replace("__VISITS__", visit_items(vids, num))
-            .replace("__STOP_LOOKS__", f"{data['dinov2']['stop_looks'][1]:.1f}")
+            .replace("__STOP_LOOKS__", f"{vs['stop_looks']:.1f}")
+            .replace("__V_POOL__", str(vs["pool"]))
+            .replace("__V_BETTER__", str(vs["better"]))
+            .replace("__V_WORSE__", str(vs["worse"]))
+            .replace("__V_FIXES__", str(vs["fixes"]))
+            .replace("__V_BREAKS__", str(vs["breaks"]))
+            .replace("__V_VS_MOTION__", f"{vs['vs_motion']:.1f}")
+            .replace("__B_EIG__", bc["EIG"])
+            .replace("__B_MOTION__", bc["motion"])
             .replace("__NB__", str(len(video_rows(vids, "baselines.txt"))))
             .replace("__NE__", str(len(video_rows(vids, "encoders.txt"))))
             .replace("__NG__", str(len(video_rows(vids, "gallery.txt"))))

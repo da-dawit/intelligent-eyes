@@ -19,6 +19,7 @@ from eyes import paths
 
 RES = paths.REPO / "results"
 FINAL = RES / "final" / "iwildcam"
+CHECK = RES / "final" / "iwildcam_check"                       # docs/iwildcam_fix_protocol.md, run 2
 MIDPOINT = [RES / "iwildcam" / (g + flags) for g in ("dinov2", "dinov3", "clip", "siglip2") for flags in ("", "-boxes-preview-gated-tau")]
 FINAL_TAG = "-boxes-preview-gated-mem-bal1-cal"                   # the final method, the other final runs are ablations
 MAIN = ["glance", "random_b2", "motion_b2", "attention_b2", "eyesmix_b2", "eyesmix_stop", "all9", "eyes_b2"]
@@ -95,11 +96,13 @@ def main():
     if sys.argv[1:] == ["wellington"]:
         return cct(RES / "final" / "wellington")
     runs = sorted(d for d in FINAL.iterdir() if d.is_dir()) + MIDPOINT
+    runs += sorted(d for d in CHECK.iterdir() if d.is_dir()) if CHECK.exists() else []
     total = 0
     for run in runs:
         for f in sorted(run.glob("seed*/clips.csv.gz")):
             dst = f.with_name("clips_slim.csv.gz")
-            main_run = run.parent == FINAL and run.name.endswith(FINAL_TAG) and "_" in run.name.split("-")[0]
+            main_run = (run.parent in (FINAL, CHECK) and run.name.removesuffix("-vpt").endswith(FINAL_TAG)
+                        and "_" in run.name.split("-")[0])                  # with the vote fix, and the check runs, alike
             slim(pd.read_csv(f), MAIN if main_run else OTHER).to_csv(dst, index=False, compression={"method": "gzip", "mtime": 0})
             total += dst.stat().st_size
             print(dst.relative_to(paths.REPO), f"{dst.stat().st_size / 1e6:.2f} MB")

@@ -80,8 +80,13 @@ def fig_results(F, old_root, lat, out):
         per = lat[l]["all_crops_63"] / 63 if m == "all9" else lat[l]["one_look"]
         x, (y, lo, hi) = lat[g]["glance_7"] * T / 7 + k * per, seed_range(F[g], m + "_mem")
         b.errorbar(x, y, yerr=[[y - lo], [hi - y]], color=col, marker=mk, ls="none", ms=8 if mk == "*" else 5, capsize=1.5, elinewidth=0.8)
-        dx, dy, ha = dict(eyesmix_stop=(-5, 0, "right"), all9=(0, -10, "center"), eyesmix_b2=(5, 1, "left")).get(m, (6, 0, "left"))
+        dx, dy, ha = dict(eyesmix_stop=(-5, 0, "right"), all9=(0, -10, "center"), eyesmix_b2=(5, 1, "left"), random_b2=(-6, 0, "right")).get(m, (6, 0, "left"))
         b.annotate(name, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=7.5)
+    L = runs_of(f"{l}{TAG}", False)                                     # the large encoder on every frame, no looks
+    if L:
+        x, (y, lo, hi) = lat[l]["glance_7"] * T / 7, seed_range(L, "glance_mem")
+        b.errorbar(x, y, yerr=[[y - lo], [hi - y]], color="#d95f02", marker="v", ls="none", ms=5, capsize=1.5, elinewidth=0.8)
+        b.annotate("large on every frame", (x, y), xytext=(6, 0), textcoords="offset points", ha="left", va="center", fontsize=7.5)
     b.set_xscale("log")
     b.set_xlabel("encoder time per clip (ms)")
     b.set_ylabel("accuracy, DINOv2 (%)")

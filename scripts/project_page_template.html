@@ -159,7 +159,7 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Videos</h2>
     <div class="content has-text-justified">
-      <p>Every video replays the fitted final method (seed 0) step by step on iWildCam test clips from cameras it did
+      <p>Every video replays the fitted final method with the <a href="#cct">vote fix</a> (seed 0) step by step on iWildCam test clips from cameras it did
       not see in training. So each look and each belief in a video is the one the method computes. The tracker at
       the top shows the current step. Under the footage are the clip's frames, faded until they are glanced, with a
       box where each look went. The bars show the belief over species, and TRUE marks the true species. The visit
@@ -181,8 +181,8 @@
           motion baseline (B4) picks the crop whose pixels change most between frames. The attention baseline (B3)
           picks the crop that the encoder's CLS token attends to most. The final method picks the crop with the
           largest EIG. I picked these six clips at random among the test clips where the glance is wrong and the four
-          rules do not all end the same way. EIG is right on four of them, and so is motion. Over all 3,930 test
-          clips EIG is ahead of motion by 1.4 points for DINOv2 (Table 1), so a single clip can go either way.</p>
+          rules do not all end the same way. EIG is right on __B_EIG__ of them, and motion on __B_MOTION__. Over all 3,930 test
+          clips EIG is ahead of motion by __V_VS_MOTION__ points for DINOv2, so a single clip can go either way.</p>
         </div>
         __BASELINES__
       </div>
@@ -211,11 +211,11 @@
       <div class="viewer-cat" hidden>
         <div class="content has-text-justified viewer-desc">
           <p>Each video shows the method as proposed (left) and the final method (right) on the same test clip, both
-          with two looks. I picked them at random among the 147 clips where the glance is wrong in both versions,
+          with two looks. I picked them at random among the __V_POOL__ clips where the glance is wrong in both versions,
           the proposed looks end on a wrong species and the final ones on the right one. In the proposed version the
           looks often land on background and the belief drifts to a wrong species. The other direction exists too.
-          Over the test set (seed 0) the final method is right and the proposed one wrong on 377 clips, and the other
-          way round on 67.</p>
+          Over the test set (seed 0) the final method is right and the proposed one wrong on __V_BETTER__ clips, and the other
+          way round on __V_WORSE__.</p>
         </div>
         __COMPARE__
       </div>
@@ -224,9 +224,9 @@
         <div class="content has-text-justified viewer-desc">
           <p>Each video plays clips in a row at one camera, without memory (left) and with it (right). Both sides see
           the same clips and take two looks each. The right side starts every clip from what it remembers of the clip
-          before. I picked these four by hand to show how it works. The lion is a failure on purpose. One clip is
-          read as the wrong cat, and the memory carries the mistake on to the next clips. Over the whole test set
-          (DINOv2, seed 0) the memory fixes 198 clips and breaks 8.</p>
+          before. I picked these four by hand to show how it works. I picked the lion as a failure. Before the vote fix
+          one clip was read as the wrong cat and the memory carried the mistake on, 1 of 5 right. With the fix it gets
+          4 of 5. Over the whole test set (DINOv2, seed 0) the memory fixes __V_FIXES__ clips and breaks __V_BREAKS__.</p>
         </div>
         __VISITS__
       </div>
@@ -295,16 +295,17 @@
     <p class="caption"><b>Table 3.</b> Encoder time per clip on my laptop (Apple M5 Pro, nothing else running,
     median of 40 runs), for the mean clip of 7 frames, next to the accuracy with memory. The looks and every crop
     are encoded by the larger encoder. The time to choose the looks is not included. The last two columns were added
-    after the test run: the larger encoder on every whole frame, with the same heads and memory. I did not have the
-    large CLIP and SigLIP&nbsp;2 features of every frame on my laptop, so those two are not run.</p>
+    after the test run: the larger encoder on every whole frame, with the same heads and memory. For CLIP and
+    SigLIP&nbsp;2 I encoded the large features again on a rented GPU, and the final method on them gives the committed
+    accuracy (<a href="https://github.com/da-dawit/intelligent-eyes/blob/main/docs/iwildcam_fix_protocol.md">protocol</a>).</p>
     <div class="table-container">__COST__</div>
     <div class="content has-text-justified">
       <p>The glance takes 18 to 24&nbsp;ms per clip and two looks add 31 to 42&nbsp;ms, so the final method costs
       __RATIO__ times the glance. Encoding every crop of every frame takes 580 to 907&nbsp;ms, more than ten times as
       long as two looks, and it is never more accurate.</p>
       <p>Is the gain only the larger encoder? Running the larger encoder on every whole frame takes longer than the
-      final method (66 to 68&nbsp;ms against 56&nbsp;ms) and is 3.7 and 4.1 points less accurate for DINOv2 and DINOv3,
-      with both intervals over test cameras above zero. Two looks at the right crops beat the big model on every
+      final method (66 to 104&nbsp;ms against 49 to 63&nbsp;ms) and is 3.7 to 8.4 points less accurate for all four
+      families, with every interval over test cameras above zero. Two looks at the right crops beat the big model on every
       frame.</p>
     </div>
 
@@ -474,8 +475,9 @@
       final method from 32&ndash;54% to 59&ndash;72%. Then I committed it and ran the CCT-20 test once more, with
       nothing else changed (Table 12). The prediction now holds for all four families, the final method is 5.5 to
       11.2 points above the plain glance with every interval above 0, and visit memory helps again. It ties the large
-      encoder on every frame, and on these short clips (2.6 frames) that baseline is also cheaper. On the iWildCam test the fix moves the final method by a few tenths (DINOv2
-      87.9 to 88.1%, DINOv3 87.0 to 87.5%), so the main result never rested on the bug. These are repeated runs on
+      encoder on every frame, and on these short clips (2.6 frames) that baseline is also cheaper. On the iWildCam test the fix moves the final method by 0.2 to 0.6 points (DINOv2
+      87.9 to 88.1%, DINOv3 87.0 to 87.5%, CLIP 81.1 to 81.7%, SigLIP&nbsp;2 83.9 to 84.2%), so the main result never
+      rested on the bug. These are repeated runs on
       test clips I had
       already seen, so Table 10 stays the result of the test as committed and Table 12 is the result after the bug
       fix.</p>
