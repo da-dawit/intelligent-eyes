@@ -41,7 +41,7 @@ def main():
     held = rng.permutation(train)[: len(train) // 5]
     inner = np.setdiff1d(train, held)
     lines = ["# DDR: one head on the glance and the crops together (validation photos)\n",
-             "Set up in ADR-016 before any number. Heads fitted on the 6,260 training photos, accuracy (%) and quadratic kappa on "
+             "Set up before any number. Heads fitted on the 6,260 training photos, accuracy (%) and quadratic kappa on "
              "the 2,503 validation photos, mean of 3 seeds. The test photos are not read. Crops: large encoder, 448 px, cut "
              "from the original photo. Intervals: 95% over validation photos.\n",
              "| | A glance | B glance + mean of crops | C glance + 9 crops | joint (chosen on training photos) | joint - glance, points | D whole photo at 448 |",
@@ -64,7 +64,7 @@ def main():
         cell = lambda s: f"{100 * right[s].mean():.1f} (kappa {kappa[s]:.3f})"
         lines.append(f"| {name} | {cell('A')} | {cell('B')} | {cell('C')} | {joint} | {d[0]:+.1f} [{d[1]:+.1f}, {d[2]:+.1f}] | {cell('D')} |")
         print(lines[-1], flush=True)
-    lines += ["", f"Rule of ADR-016: the joint head beats the glance by at least 1 point with the interval above 0 for {passed} of 4 "
+    lines += ["", f"Rule set before any number: the joint head beats the glance by at least 1 point with the interval above 0 for {passed} of 4 "
                   f"families (3 needed). The explanation is {'supported' if passed >= 3 else 'not supported'}."]
     text = "\n".join(lines)
     print(text)

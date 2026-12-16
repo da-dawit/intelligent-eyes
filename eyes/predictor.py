@@ -1,12 +1,15 @@
-"""Predict a look before paying for it (proposal eq. 2, derivations Sec. 5).
+"""Predict a look before paying for it (report eq. (2)).
 
 The prior prediction is a ridge regression (least squares)
-    mu_j = W [u_bar_fk ; g_f] + b
+    mu_j = W [u_bar_fk ; g_f ; guess_j] + b
 where u_bar_fk is the mean of the glance's patch tokens inside crop k (a cheap
-low-resolution preview) and g_f is frame f's glance feature.
+low-resolution preview) and g_f is frame f's glance feature. guess_j is the look's vote
+as a preview head on u_bar_fk guesses it (change 10, --predictor preview). Without the
+preview head the input is [u_bar_fk ; g_f], as in the proposal (scripts/run_eval.py,
+predictor_inputs).
 
 Once real looks L are taken, the other predictions are corrected by Gaussian
-conditioning (Prop. 5.1)
+conditioning (report Sec. II-B)
     mu_{j|L}     = mu_j + R_jL R_LL^{-1} (l_L - mu_L)
     sigma2_{j|L} = sigma2 * (1 - R_jL R_LL^{-1} R_Lj)
 
@@ -120,7 +123,7 @@ def out_of_fold(X: np.ndarray, Y: np.ndarray, groups: np.ndarray, lam: float, n_
 
 def condition_on_looks(mu_C: np.ndarray, sigma2: float, R_LC: np.ndarray, R_LL: np.ndarray,
                        votes_L: np.ndarray, mu_L: np.ndarray, ridge: float = 1e-6):
-    """Gaussian conditioning of candidate predictions on the looks taken (Prop. 5.1).
+    """Gaussian conditioning of candidate predictions on the looks taken.
 
     mu_C           (C, K) prior predictions for the candidates
     R_LC           (|L|, C) correlations between taken looks and candidates

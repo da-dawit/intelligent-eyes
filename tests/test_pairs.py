@@ -1,4 +1,4 @@
-"""Checks of the pair extension of Prop. 4.1 (eyes/pairs.py) against recomputation from scratch."""
+"""Checks of the pair update (eyes/pairs.py) against recomputation from scratch."""
 import numpy as np
 import pytest
 

@@ -1,15 +1,15 @@
-"""Best pair of looks, for proposal metric 4 and the greedy guarantee (derivations Sec. 8).
+"""Best pair of looks, for metric 4 (greedy against the best pair, report Table II).
 
-Prop. 4.1 adds one look with a block inverse. Adding a block B of looks works the same
-way, with matrices where Prop. 4.1 has numbers.
+add_one_look_terms (belief.py) adds one look with a block inverse. Adding a block B of looks
+works the same way, with matrices where it has numbers.
 
     a_B     = R_SS^{-1} R_SB              (|S|, |B|)  what S already says about B
     Sig_B   = R_BB - R_BS a_B             (|B|, |B|)  Schur complement, the part of B that is new
     g_B     = Sig_B^{-1} (1 - a_B^T 1)    (|B|,)      turns B's innovations into evidence
     Delta_B = g_B^T (l_B - a_B^T l_S)     (K,)        change in the species scores
 
-For |B| = 1, g is c_j of Prop. 4.1. Before the looks are taken, eq. (2) predicts
-l_B ~ N(mu_B, sigma2 R_BB), since prediction errors repeat like the votes (as in Prop. 5.1).
+For |B| = 1, g is c_j of add_one_look_terms. Before the looks are taken, eq. (2) predicts
+l_B ~ N(mu_B, sigma2 R_BB), since prediction errors repeat like the votes (as in condition_on_looks).
 So
 
     Delta_B ~ N(m_B, v_B I),   m_B = g_B^T (mu_B - a_B^T l_S),   v_B = sigma2 g_B^T R_BB g_B

@@ -1,8 +1,9 @@
-"""Belief over species from correlated votes (proposal eq. 1).
+"""Belief over species from correlated votes (report eq. (1)).
 
-The vote of observation j is l_j(y) = log q(y | f_j) - log pi(y). It says how much more
-likely species y is after seeing j than before (pi = training class frequencies).
-With correlated votes, Bayes' rule gives (derivations, Prop. 3.1)
+The vote of observation j is l_j(y) = log q_j(y) - log pi_j(y). It says how much more
+likely species y is after seeing j than before, with pi_j the class mix head j assumes
+(pi^(1/T) after temperature scaling, see tempered_prior and report Sec. II-D).
+With correlated votes, Bayes' rule gives the weights of generalized least squares
 
     p(y)  propto  pi(y) * exp( sum_{j in S} w_j l_j(y) ),     w = R_S^{-1} 1
 """
@@ -56,7 +57,7 @@ def posterior(votes_S: np.ndarray, R_S: np.ndarray, log_prior: np.ndarray, ridge
 
 
 def add_one_look_terms(R_SS: np.ndarray, R_SC: np.ndarray, ridge: float = 1e-6, R_CC_diag: np.ndarray | None = None):
-    """Terms for adding one candidate look, from the block inverse (derivations, Prop. 4.1).
+    """Terms for adding one candidate look, from the block inverse (report Sec. II-E).
 
     For each candidate j (a column of R_SC = R[S, candidates]):
         a_j = R_SS^{-1} R_Sj                  what S already says about j

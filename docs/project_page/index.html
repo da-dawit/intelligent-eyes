@@ -686,7 +686,7 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Reproduce</h2>
 <pre><code>uv venv --python 3.11 .venv &amp;&amp; uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                          # 61 tests, no data needed
+.venv/bin/python -m pytest                          # 63 tests, no data needed
 .venv/bin/python scripts/quick_run.py               # Table 1 and Figure 2 from the saved test runs, about 10 s
 .venv/bin/python scripts/synthetic_study.py         # the method on synthetic clips, no data needed
 # full pipeline: download -&gt; build_clips -&gt; cache_features -&gt; fetch_boxes -&gt; scripts/final_test.sh,

@@ -249,7 +249,7 @@ def letter(ax, ch, x=-0.02, y=1.0):
 
 
 def fig_curves(data, out):
-    """Accuracy against the number of looks, without visit memory; mean and standard deviation over the 3 seeds."""
+    """Accuracy against the number of looks, without visit memory. Mean and standard deviation over the 3 seeds."""
     fig, axes = plt.subplots(1, 4, figsize=(10, 2.55), layout="constrained")
     x = np.arange(5)
     for ax, (enc, _) in zip(axes, ENCODERS):

@@ -1,6 +1,6 @@
 # iWildCam test cameras with the vote fix, all four families (docs/iwildcam_fix_protocol.md)
 
-3,930 test clips from 48 cameras, clip accuracy (%) without / with visit memory, mean of 3 seeds. Differences without memory, in points, with the 95% interval from resampling the test cameras. DINOv2 and DINOv3 ran with the fix on the committed features (FDR-027). CLIP and SigLIP 2 ran on large features encoded again on another GPU, so the check row is the committed flags on those new features, and the fix is compared with the check.
+3,930 test clips from 48 cameras, clip accuracy (%) without / with visit memory, mean of 3 seeds. Differences without memory, in points, with the 95% interval from resampling the test cameras. DINOv2 and DINOv3 ran with the fix on the committed features. CLIP and SigLIP 2 ran on large features encoded again on another GPU, so the check row is the committed flags on those new features, and the fix is compared with the check.
 
 | | DINOv2 | DINOv3 | CLIP | SigLIP 2 |
 |---|---|---|---|---|

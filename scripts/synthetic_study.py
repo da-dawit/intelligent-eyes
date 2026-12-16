@@ -5,6 +5,9 @@
 
 Writes results/synthetic/{summary.md, figure.png}.
 """
+import sys
+from pathlib import Path
+
 import numpy as np
 
 import matplotlib
@@ -12,6 +15,7 @@ import matplotlib.ticker
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # so it runs from a checkout without the install step
 from eyes import paths
 from eyes.controller import Model, run
 from eyes.correlation import evidence_weights, shrink

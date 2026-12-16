@@ -1,4 +1,5 @@
-"""Checks of the numbered results of derivations.pdf against the code, plus a few fitting helpers."""
+"""Checks of eqs. (1) to (3) of the report and the guarantees of its Sec. II-E against the code,
+plus a few fitting helpers."""
 import numpy as np
 import pytest
 
@@ -12,10 +13,10 @@ from eyes.predictor import condition_on_looks, fit_ridge
 rng = np.random.default_rng(0)
 
 
-# Sec. 3: eq. (1)
+# eq. (1)
 
 def test_two_votes_weight_one_over_one_plus_r():
-    """Example after Prop. 3.1: w = 1/(1+r) each, n_eff = 2/(1+r)."""
+    """Eq. (1) with two votes of correlation r: w = 1/(1+r) each, n_eff = 2/(1+r)."""
     for r in (0.0, 0.3, 0.9):
         R = np.array([[1, r], [r, 1]])
         np.testing.assert_allclose(evidence_weights(R, ridge=0), [1 / (1 + r)] * 2)
@@ -24,7 +25,7 @@ def test_two_votes_weight_one_over_one_plus_r():
 
 @pytest.mark.parametrize("T,rho", [(1, 0.5), (2, 0.3), (5, 0.5), (10, 0.9), (7, 0.0)])
 def test_ar1_effective_frames(T, rho):
-    """Prop. 3.3: T glances count as (T - (T-2) rho) / (1 + rho) frames."""
+    """Sec. II-E: T glances count as (T - (T-2) rho) / (1 + rho) frames."""
     assert effective_count(frame_correlation(T, rho), ridge=0) == pytest.approx(ar1_effective_frames(T, rho))
 
 
@@ -33,7 +34,7 @@ def test_ten_still_frames_count_as_one_and_a_half():
 
 
 def test_repeat_cannot_change_the_answer():
-    """Prop. 3.2: feeding an observation twice leaves the belief unchanged (isolation test)."""
+    """Feeding an observation twice leaves the belief unchanged (isolation test)."""
     T, K = 3, 6
     R = clip_correlation(T, overlap_correlation(), 0.7)
     votes = rng.normal(size=(T * N_POS, K))
@@ -79,7 +80,7 @@ def test_token_masks_cover_half_the_side():
 
 
 def test_fit_recovers_known_A_and_rho():
-    """Sec. 3.1 fitting: residuals generated with R = T_rho (x) A give back A and rho."""
+    """Fitting R: residuals generated with R = T_rho (x) A give back A and rho."""
     A_true, rho_true, K, T = overlap_correlation(), 0.7, 5, 6
     R = clip_correlation(T, A_true, rho_true)
     Lc = np.linalg.cholesky(R + 1e-9 * np.eye(len(R)))
@@ -106,10 +107,10 @@ def test_class_conditional_residuals_remove_species_means():
     np.testing.assert_allclose(r.sum(axis=2), 0, atol=1e-10)
 
 
-# Sec. 4: adding one look
+# adding one look
 
 def test_block_inverse_update_matches_recomputation():
-    """Prop. 4.1: E_{S+j} - E_S = c_j (l_j - R_jS R_SS^{-1} l_S)."""
+    """Sec. II-E: a look adds only what S did not predict, E_{S+j} - E_S = c_j (l_j - R_jS R_SS^{-1} l_S)."""
     T, K = 3, 4
     R = clip_correlation(T, overlap_correlation(), 0.6)
     votes = rng.normal(size=(T * N_POS, K))
@@ -124,17 +125,47 @@ def test_block_inverse_update_matches_recomputation():
 
 
 def test_one_earlier_look_gives_c_one_over_one_plus_r():
-    """Example after Prop. 4.1: one earlier look with correlation r -> c = 1/(1+r)."""
+    """One earlier look with correlation r gives c = 1/(1+r)."""
     r = 0.9
     _, s, c = add_one_look_terms(np.array([[1.0]]), np.array([[r]]), ridge=0)
     assert c[0] == pytest.approx(1 / (1 + r))
     assert s[0] == pytest.approx(1 - r ** 2)
 
 
-# Sec. 5: eq. (2)
+def test_weights_give_the_best_linear_unbiased_estimate():
+    """Sec. II-E: w / n_eff is the BLUE of a common mean, with variance sigma2 / n_eff, below any other unbiased weights."""
+    R = clip_correlation(3, shrink(overlap_correlation(), 0.3), 0.7)
+    S = [0, 1, 4, 10, 11, 20, 25]
+    R_S, sigma2, mean = R[np.ix_(S, S)], 0.8, 1.5
+    w = evidence_weights(R_S, ridge=0)
+    n_eff = effective_count(R_S, ridge=0)
+    draws = mean + rng.multivariate_normal(np.zeros(len(S)), sigma2 * R_S, size=200_000)
+    est = draws @ w / n_eff
+    assert est.mean() == pytest.approx(mean, abs=0.01)
+    assert est.var() == pytest.approx(sigma2 / n_eff, rel=0.02)
+    for _ in range(20):                          # other weights that sum to 1 do worse
+        u = w / n_eff + 0.1 * rng.normal(size=len(S))
+        u += (1 - u.sum()) / len(S)
+        assert sigma2 * u @ R_S @ u >= sigma2 / n_eff - 1e-12
+
+
+def test_more_looks_never_lower_n_eff_or_raise_a_variance():
+    """Sec. II-E: adding an observation never lowers n_eff, and conditioning never raises a variance."""
+    R = clip_correlation(4, shrink(overlap_correlation(), 0.3), 0.8)
+    order = rng.permutation(len(R))[:25]
+    n = [effective_count(R[np.ix_(order[:i], order[:i])], ridge=0) for i in range(1, 26)]
+    assert np.all(np.diff(n) >= -1e-9)
+    L, C, sigma2, K = list(order[:6]), list(order[6:]), 0.7, 3
+    _, var_c = condition_on_looks(np.zeros((len(C), K)), sigma2, R[np.ix_(L, C)], R[np.ix_(L, L)],
+                                  rng.normal(size=(len(L), K)), np.zeros((len(L), K)), ridge=0)
+    assert np.all(var_c <= sigma2 + 1e-12)
+    assert np.all(var_c >= -1e-12)
+
+
+# eq. (2)
 
 def test_conditioning_matches_empirical_regression():
-    """Prop. 5.1, checked by sampling: E[l_j | l_L] and Var[l_j | l_L]."""
+    """The Gaussian conditional of Sec. II-B, checked by sampling: E[l_j | l_L] and Var[l_j | l_L]."""
     R = clip_correlation(2, overlap_correlation(), 0.8)
     L, j, sigma2 = [1, 2, 11], 5, 0.7
     idx = L + [j]
@@ -159,10 +190,10 @@ def test_ridge_recovers_a_linear_map():
     assert pred.sigma2 == pytest.approx(0.01, rel=0.2)
 
 
-# Sec. 6: eq. (3)
+# eq. (3)
 
 def test_softmax_curvature_and_variance_identity():
-    """Lemmas 6.2 and 6.4."""
+    """F 1 = 0, F >= 0, tr F = 1 - sum p^2, and Delta^T F Delta = Var_{y~p}[Delta(y)] (Sec. II-C)."""
     p = softmax(rng.normal(size=7))
     F = fisher(p)
     D = rng.normal(size=(5, 7))
@@ -173,7 +204,7 @@ def test_softmax_curvature_and_variance_identity():
 
 
 def test_kl_is_quadratic_for_small_shifts():
-    """Lemma 6.3: KL(softmax(s + t D) || softmax(s)) / t^2 -> 1/2 D^T F D."""
+    """Sec. II-C: KL(softmax(s + t D) || softmax(s)) / t^2 -> 1/2 D^T F D."""
     s, D = rng.normal(size=6), rng.normal(size=6)
     p = softmax(s)
     target = 0.5 * var_under_p(p, D[None])[0]
@@ -184,7 +215,7 @@ def test_kl_is_quadratic_for_small_shifts():
 def test_two_species_worked_example():
     """Proposal Step 3 example: p = 0.5, Delta mu = 2, sigma = 0.5 -> 1/2 * 0.25 * (4 + 0.5) = 0.5625 nats.
 
-    Two species: m^T F m = p(1-p)(m_1 - m_2)^2 and tr F = 2 p (1-p) (derivations, Example 6).
+    Two species: m^T F m = p(1-p)(m_1 - m_2)^2 and tr F = 2 p (1-p).
     """
     p = np.array([0.5, 0.5])
     m = np.array([[1.0, -1.0]])                 # m_1 - m_2 = 2
@@ -194,7 +225,7 @@ def test_two_species_worked_example():
 
 
 def test_closed_form_converges_to_monte_carlo_as_shifts_shrink():
-    """Theorem 6.5 is second order, so its relative error should fall about in proportion to the shift."""
+    """Eq. (3) is second order, so its relative error should fall about in proportion to the shift."""
     s = rng.normal(size=8)
     m0 = rng.normal(size=(6, 8))
     errors = []
@@ -215,7 +246,7 @@ def test_repeated_look_keeps_five_percent_of_surprise():
 
 
 def test_eig_vanishes_as_belief_becomes_sure():
-    """Cor. 7.1: EIG <= (1 - p_max)(|m|^2 + v)."""
+    """Sec. II-E: EIG <= (1 - p_max)(|m|^2 + v)."""
     m, v = rng.normal(size=(4, 5)), np.ones(4)
     for sharp in (1, 5, 20):
         p = softmax(np.array([sharp, 0, 0, 0, 0.0]))
@@ -261,7 +292,7 @@ def test_shared_crop_error_levels_off_the_crop_weights():
 
 
 def test_block_inverse_with_shared_crop_error_matches_recomputation():
-    """Prop. 4.1 with R_jj = 1 + tau: the predicted shift equals recomputing eq. (1)."""
+    """The one-look update with R_jj = 1 + tau: the predicted shift equals recomputing eq. (1)."""
     from eyes.controller import Clip, Model, candidate_terms, glance_indices, look_indices
     rng = np.random.default_rng(3)
     T, K = 3, 5

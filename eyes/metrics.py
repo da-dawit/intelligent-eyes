@@ -1,4 +1,4 @@
-"""Statistics used in the evaluation (derivations Sec. 10, proposal Table I)."""
+"""Statistics used in the evaluation (report Sec. III and Table II)."""
 from __future__ import annotations
 
 import numpy as np
@@ -32,7 +32,7 @@ def ece_from_confidence(conf: np.ndarray, correct: np.ndarray, n_bins: int = 15)
 
 
 def confident_wrong_rate(probs: np.ndarray, label: np.ndarray, threshold: float = 0.9) -> float:
-    """Share of clips predicted with confidence >= threshold that are wrong (failure mode 2)."""
+    """Share of clips predicted with confidence >= threshold that are wrong (failure mode 2 of the proposal)."""
     conf = probs.max(axis=1)
     sure = conf >= threshold
     if not sure.any():

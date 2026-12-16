@@ -1,9 +1,9 @@
-"""The repetition matrix R and the evidence weights w = R^{-1} 1 (proposal eq. 1).
+"""The repetition matrix R and the evidence weights w = R^{-1} 1 (report eq. (1)).
 
 Observation j = (f, k) is frame f seen at position k (see geometry.py). Two observations
 repeat each other by
 
-    R[(f, k), (f', k')] = A[k, k'] * rho ** |f - f'|          (derivations, Sec. 3.1)
+    R[(f, k), (f', k')] = A[k, k'] * rho ** |f - f'|          (report eq. (1))
 
 So R = T_rho kron A in frame-major order. A is the 10x10 table of how much two positions
 repeat each other inside one frame, and T_rho is the AR(1) correlation in time.
@@ -29,7 +29,7 @@ def clip_correlation(T: int, A: np.ndarray, rho: float, tau: float = 0.0) -> np.
     tau adds one error shared by every crop vote in the clip (1_c marks the crop positions,
     k >= 1). For example the crop classifier can misread this camera's light or background.
     This error does not decay with time or shrink with more looks, so the total weight of n
-    crop votes levels off near 1/tau instead of growing like n. tau = 0 is the model of Sec. 3.1.
+    crop votes levels off near 1/tau instead of growing like n. tau = 0 is the R of eq. (1).
     """
     R = np.kron(frame_correlation(T, rho), A)
     if tau > 0:
@@ -46,8 +46,8 @@ def obs_index(f: int, k: int) -> int:
 def nearest_correlation(A: np.ndarray, floor: float = 1e-6) -> np.ndarray:
     """Make a symmetric matrix a valid correlation matrix.
 
-    Clips negative eigenvalues to `floor`, then rescales so the diagonal is 1
-    (derivations, Sec. 3.1). An estimated A can be slightly indefinite because each
+    Clips negative eigenvalues to `floor`, then rescales so the diagonal is 1.
+    An estimated A can be slightly indefinite because each
     entry is estimated separately.
     """
     A = 0.5 * (A + A.T)
@@ -79,10 +79,11 @@ def shrink(A: np.ndarray, lam: float) -> np.ndarray:
 # evidence weights for eq. (1)
 
 def evidence_weights(R_S: np.ndarray, ridge: float = 1e-6) -> np.ndarray:
-    """Weights w = (R_S + ridge I)^{-1} 1, how much each observation counts (Prop. 3.1).
+    """Weights w = (R_S + ridge I)^{-1} 1, how much each observation counts (eq. (1)).
 
     The ridge keeps R_S invertible when two observations nearly repeat each other (failure
-    mode 5). As ridge -> 0 this gives the pseudo-inverse limit of Prop. 3.2.
+    mode 5 of the proposal). As ridge -> 0 an observation entered twice splits its weight,
+    so the belief does not change (test_repeat_cannot_change_the_answer).
     """
     n = R_S.shape[0]
     return np.linalg.solve(R_S + ridge * np.eye(n), np.ones(n))
@@ -94,7 +95,7 @@ def effective_count(R_S: np.ndarray, ridge: float = 1e-6) -> float:
 
 
 def ar1_effective_frames(T: int, rho: float) -> float:
-    """n_eff of T glances alone in closed form, (T - (T-2) rho) / (1 + rho) (Prop. 3.3)."""
+    """n_eff of T glances alone in closed form, (T - (T-2) rho) / (1 + rho) (report Sec. II-E)."""
     if T == 1:
         return 1.0
     return (T - (T - 2) * rho) / (1 + rho)
@@ -112,10 +113,10 @@ def class_conditional_residuals(votes: np.ndarray, labels: np.ndarray, n_classes
             crops that show only background are left out. The means use only these
             observations and the other residuals are set to 0.
 
-    Assumption (A2) says that given the species the votes are Gaussian with correlation R,
+    Assumption A2 (report Sec. II-F) says that given the species the votes are Gaussian with correlation R,
     so R is estimated from what is left after removing the species-and-position mean.
     Each residual vector is then centred across species, because adding the same amount
-    to every species changes nothing (F 1 = 0, Lemma 6.4a).
+    to every species changes nothing (F 1 = 0, see eig.py).
     """
     resid = np.zeros_like(votes, dtype=np.float64)
     m = np.ones(votes.shape[:2], bool) if mask is None else mask

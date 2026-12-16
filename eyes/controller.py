@@ -1,8 +1,8 @@
 """The eyes. Glance at every frame, then take looks where and when they are worth most.
 
-The loop (proposal Fig. 3):
+The loop (report Fig. 1):
     1. glance at all T frames and combine the votes with eq. (1)
-    2. for every candidate look (f, k), predict what it would add (eq. 2 + Prop. 4.1)
+    2. for every candidate look (f, k), predict what it would add (eq. 2 and add_one_look_terms)
     3. score the candidates (EIG by eq. 3, or a baseline rule) and take the best one
     4. stop when the budget is spent or the best EIG falls below eps
 
@@ -107,8 +107,8 @@ def candidate_terms(clip: Clip, model: Model, S: list[int], L: list[int], C: lis
         shift  (C, K)        the actual shift each candidate would cause (only for evaluation)
 
     parts=True also returns (c, implied, correction), which eig_mix needs for its two
-    branches. These are c_j of Prop. 4.1, what S implies about each candidate (a_j^T l_S),
-    and how conditioning on the taken looks moved each prediction (Prop. 5.1).
+    branches. These are c_j of add_one_look_terms, what S implies about each candidate (a_j^T l_S),
+    and how conditioning on the taken looks moved each prediction (condition_on_looks).
     """
     R = model.R(clip.T)
     K = clip.votes.shape[-1]
@@ -118,12 +118,12 @@ def candidate_terms(clip: Clip, model: Model, S: list[int], L: list[int], C: lis
     R_SC = R[np.ix_(S, C)]
     s = scores(votes[S], R_SS, model.log_prior, model.ridge)
 
-    a, _, c = add_one_look_terms(R_SS, R_SC, model.ridge, np.diag(R)[C])   # Prop. 4.1
+    a, _, c = add_one_look_terms(R_SS, R_SC, model.ridge, np.diag(R)[C])   # block inverse
     implied = a.T @ votes[S]                                               # (C, K)
     R_LC = R[np.ix_(L, C)]
     R_LL = observed_R(clip, model, L)
-    mu_c, var_c = condition_on_looks(mu[C], model.sigma2, R_LC, R_LL, votes[L], mu[L], model.ridge)   # Prop. 5.1
-    m = c[:, None] * (mu_c - implied)                                      # Cor. 5.2
+    mu_c, var_c = condition_on_looks(mu[C], model.sigma2, R_LC, R_LL, votes[L], mu[L], model.ridge)   # Gaussian conditional
+    m = c[:, None] * (mu_c - implied)                                      # expected shift
     v = c ** 2 * var_c
     shift = c[:, None] * (votes[C] - implied)                              # exact, given R
     if parts:

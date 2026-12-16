@@ -3,7 +3,7 @@ large CLIP and SigLIP 2 features, encoded again, give the committed numbers.
 
     EYES_RESULTS=results/final python scripts/summarize_iwildcam_fix.py
 
-Writes results/final/iwildcam/vote_fix.md. DINOv2 and DINOv3 ran with the fix on the committed features (FDR-027), so
+Writes results/final/iwildcam/vote_fix.md. DINOv2 and DINOv3 ran with the fix on the committed features, so
 their committed run is also their check. For CLIP and SigLIP 2 the check run (committed flags on the new large
 features) is in results/final/iwildcam_check.
 """
@@ -48,7 +48,7 @@ def main():
     out = ["# iWildCam test cameras with the vote fix, all four families (docs/iwildcam_fix_protocol.md)\n",
            "3,930 test clips from 48 cameras, clip accuracy (%) without / with visit memory, mean of 3 seeds. "
            "Differences without memory, in points, with the 95% interval from resampling the test cameras. "
-           "DINOv2 and DINOv3 ran with the fix on the committed features (FDR-027). CLIP and SigLIP 2 ran on large "
+           "DINOv2 and DINOv3 ran with the fix on the committed features. CLIP and SigLIP 2 ran on large "
            "features encoded again on another GPU, so the check row is the committed flags on those new features, "
            "and the fix is compared with the check.\n",
            "| | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]

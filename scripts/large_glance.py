@@ -1,4 +1,4 @@
-"""The large encoder on every whole frame, against the final method (ADR-015, a baseline added after the test run).
+"""The large encoder on every whole frame, against the final method (a baseline added after the test run).
 
     EYES_RESULTS=results/final python scripts/large_glance.py
 
@@ -25,7 +25,7 @@ def acc(runs, m):
 
 def main():
     lat = json.load(open(paths.RESULTS / "latency_mac.json"))
-    lines = ["# The large encoder on every frame (added after the test run, ADR-015)\n",
+    lines = ["# The large encoder on every frame (added after the test run)\n",
              "iWildCam test cameras (3,930 clips, 48 cameras), clip accuracy (%), mean of 3 seeds. Every row has the same heads, "
              "camera balancing, calibration and visit memory. Encoder time per clip on my laptop for the mean clip "
              "length (latency_mac.json). Differences with the 95% interval over test cameras. CLIP-L/14 and SigLIP 2 So400m "

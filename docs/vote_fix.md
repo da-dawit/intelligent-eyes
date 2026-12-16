@@ -40,3 +40,11 @@ Every test is run once more with `--vote-prior tempered` and nothing else change
 speed-limit test, the second DDR attempt and the final iWildCam test. Both numbers are reported, the committed one
 first. The test photos of these sets have been seen, so the new numbers are a repeat after a bug fix, not a fresh
 test. A fresh test would need a data set I have not looked at.
+
+## Note added 2026-12-17
+
+Two numbers above, checked again for the report. The glance temperatures of the final iWildCam runs are 1.21 to
+1.37 over the four families and three seeds (`T_glance` in each run's fit.json), so "1.2 to 1.3" should read 1.2 to
+1.4. The extra term is still at most 0.27 log pi per vote. On CCT-20 the camera-balanced training prior is 0.0219%
+for badger, 0.0365% for fox and 9.17% for bobcat. At T = 4 a vote with no evidence then favours badger over bobcat by
+0.75 ln(0.0917 / 0.000219) = 4.5 nats, once per frame (report, Sec. V).

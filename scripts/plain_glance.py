@@ -1,4 +1,4 @@
-"""The plain glance on CCT-20 (ADR-019 in my log): a baseline added after the dev check, before any test number.
+"""The plain glance on CCT-20: a baseline added after the dev check, before any test number.
 
 The glance head of the final method (same frames, same camera-balanced training rows, same seeds as run_eval.py with
 the final flags), with its log probabilities averaged over the frames of a clip. No division by the training prior and

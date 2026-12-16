@@ -32,7 +32,7 @@ def build_iwildcam(root: str | Path, splits=("train", "test"), max_frames: int =
     time order and at most `max_frames` of them. Assumption A1 is one species per clip, so
     clips whose frames name two different species are dropped. Clips with no animal at all
     are dropped too. Frames labelled 'empty' inside an animal clip are kept. There the animal
-    is out of frame, which is failure mode 3.
+    is out of frame, which is failure mode 3 of the proposal.
     max_clips is an optional {split: n} to subsample clips (seeded) for quick runs.
     """
     root = Path(root)

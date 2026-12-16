@@ -14,24 +14,51 @@ The encoders stay frozen, and I only train linear heads and a small ridge regres
 
 ## Results
 
-iWildCam test set (3,930 clips from 48 cameras never seen in training), clip accuracy (%), mean of 3 seeds.
-Every method except the glance and every crop takes two looks.
+iWildCam test set (3,930 clips from 48 cameras never seen in training, against 12,921 training clips from 231
+cameras), clip accuracy (%), mean of 3 seeds.
+Every method except the glance and every crop takes two looks. Bold is the final method.
 
 | glance / looks | glance only | random | attention | EIG | every crop | EIG + visit memory |
 |---|---|---|---|---|---|---|
-| DINOv2-B / DINOv2-L | 81.7 | 83.5 | 85.9 | **87.9** | 87.1 | **92.7** |
-| DINOv3-B / DINOv3-L | 77.9 | 81.4 | 87.0 | **87.0** | 87.1 | **92.0** |
-| CLIP-B/16 / CLIP-L/14 | 60.2 | 70.9 | 72.0 | **81.1** | 78.5 | **86.0** |
-| SigLIP 2-B / SigLIP 2 So400m | 66.8 | 74.3 | | **83.9** | 81.8 | **89.0** |
+| DINOv2-B / DINOv2-L | 81.7 | 83.5 | 85.9 | 87.9 | 87.1 | **92.7** |
+| DINOv3-B / DINOv3-L | 77.9 | 81.4 | 87.0 | 87.0 | 87.1 | **92.0** |
+| CLIP-B/16 / CLIP-L/14 | 60.2 | 70.9 | 72.0 | 81.1 | 78.5 | **86.0** |
+| SigLIP 2-B / SigLIP 2 So400m | 66.8 | 74.3 | | 83.9 | 81.8 | **89.0** |
 
-Two looks chosen by EIG add 6 to 21 points to the glance and do as well as encoding every crop, which
-takes 10 to 15 times as long. On my laptop (M5 Pro) the glance at a clip takes 18 to 24 ms and
-the glance with two looks 49 to 63 ms. Running the large model on every frame instead is slower and 3.6 to 6.2 points
-less accurate (added after the test run). Five of the six success thresholds of my proposal are met. The
-ranking metric (5) is not, at 0.24 to 0.28 against 0.3. On DDR retina photos the looks do not beat the
-glance, in two attempts, and run again with the vote fix they lose a little more. On the validation photos one head that reads the crops together does beat the
-glance, so there it is the separate votes that lose the grade. On the speed-limit benchmark of the attention-sampling papers the looks find the sign in 93 to 97% of the photos, but at 2x they cannot read it, and with 747 training photos the heads overfit, so no version beats always answering "no sign". On Caltech Camera Traps (CCT-20, 9 new locations) the test as committed failed (my prediction met for 2 of 4 encoders, the final method 5 to 16 points below a plain glance). It showed a bug: after temperature scaling a head assumes pi^(1/T), but each vote divided by pi, which pushes toward rare species once per vote ([docs/vote_fix.md](docs/vote_fix.md)). With the fix, checked on photos outside the test and then committed, the CCT-20 test run again meets the prediction for 4 of 4 and beats the plain glance by 5.5 to 11.2 points. On the iWildCam test the fix moves the final method by +0.2 to +0.6 points for the four encoders ([results/final/iwildcam/vote_fix.md](results/final/iwildcam/vote_fix.md)). On speed limits the fix brings CLIP and SigLIP 2 above always answering "no sign". Then a fresh test on Wellington Camera Traps (64 new locations, a data set I had not opened, protocol with two predictions committed before encoding): with the fix the final method beats its own glance by 2.7 to 4.1 points and the plain glance by 2.4 to 3.8, and EIG beats random looks by 1.3 to 1.8, so both predictions hold for 4 of 4 encoders. There EIG ties looks chosen by motion, visit memory does not help, and the method is more accurate than the large encoder on every frame (3 of 4) but not cheaper. All tables are in [results/final/iwildcam/final.md](results/final/iwildcam/final.md),
-[results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/speed/speed.md](results/final/speed/speed.md) and [results/final/cct/cct.md](results/final/cct/cct.md), and the runs with the vote fix in [results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md), [results/final/ddr2/vote_fix.md](results/final/ddr2/vote_fix.md), [results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md) and [results/final/wellington/wellington.md](results/final/wellington/wellington.md).
+Two looks chosen by EIG add 6 to 21 points to the glance. They do as well as encoding every crop, which
+takes 10 to 15 times as long. On my laptop (M5 Pro) the glance at a clip takes 18 to 24 ms, and the glance
+with two looks 49 to 63 ms. Running the large encoder on every frame instead is slower and 3.6 to 6.2 points
+less accurate (run after the test). Five of the six success thresholds of my proposal are met. The ranking
+metric (5) is not, at 0.24 to 0.28 against 0.3. All iWildCam tables are in
+[results/final/iwildcam/final.md](results/final/iwildcam/final.md).
+
+The test on Caltech Camera Traps (CCT-20, 9 new locations) failed as committed. My prediction held for 2 of 4
+encoders, and the final method fell 5 to 16 points below a plain glance (the glance head averaged over frames).
+Tracing it showed a bug. After temperature scaling a head assumes pi^(1/T), but each vote divided by pi, which
+pushed the belief toward rare species once per vote ([docs/vote_fix.md](docs/vote_fix.md)). I checked the fix
+only on photos outside the tests, committed it, and ran every test again. CCT-20 then met the prediction for
+4 of 4 and beat the plain glance by 5.5 to 11.2 points ([results/final/cct/cct.md](results/final/cct/cct.md),
+[results/final/cct/cct_fixed.md](results/final/cct/cct_fixed.md)). On iWildCam the fix moves the final method
+by +0.2 to +0.6 points without memory and +0.2 to +1.1 with it ([results/final/iwildcam/vote_fix.md](results/final/iwildcam/vote_fix.md)), so the main
+result never rested on the bug.
+
+As I had seen the CCT-20 photos, I took Wellington Camera Traps (64 new locations), a data set I had never
+opened, and committed two predictions before encoding a photo. With the fix the final method beats its own
+glance by 2.7 to 4.1 points and the plain glance by 2.4 to 3.8, and EIG beats random looks by 1.3 to 1.8. Both
+predictions held for 4 of 4 encoders ([results/final/wellington/wellington.md](results/final/wellington/wellington.md)).
+There EIG ties looks chosen by motion, and visit memory does not help. The method is more accurate than the
+large encoder on every frame for 3 of 4 encoders, but not cheaper.
+
+The looks did not help on DDR retina photos, in two attempts, and with the vote fix they lose a little more
+([results/final/ddr2/test.md](results/final/ddr2/test.md), [results/final/ddr2/vote_fix.md](results/final/ddr2/vote_fix.md)).
+A grade counts lesions over the whole retina, so separate votes cannot add it up. On the validation photos one
+head that reads the crops together does beat the glance. On the speed-limit benchmark of the attention-sampling
+papers the looks find the sign in 92 to 97% of the photos, but at 2x they cannot read it, and with 747 training
+photos the heads overfit. No version beat always answering "no sign" (65.9%) until the vote fix, which brings
+CLIP and SigLIP 2 above it ([results/final/speed/speed.md](results/final/speed/speed.md),
+[results/final/speed/speed_fixed.md](results/final/speed/speed_fixed.md)). I dropped V* Bench, the stress test of my
+proposal, since it has no training data and zero-shot looks found its 7 px targets no better than random. Its
+results stay in the git history (commit ba3ad56, `results/final/vstar/`).
 
 ## Quick-run (no data, no GPU)
 
@@ -40,7 +67,7 @@ This needs [uv](https://docs.astral.sh/uv/). Without it, `python3.11 -m venv .ve
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
-.venv/bin/python -m pytest                     # 61 tests: the derivations against the code, the controller on synthetic clips
+.venv/bin/python -m pytest                     # 63 tests: eqs. (1) to (3) and their guarantees against the code, the controller on synthetic clips
 .venv/bin/python scripts/quick_run.py          # the main table and figure of the report from the saved test runs
 .venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
 ```
@@ -111,7 +138,7 @@ For the last two blocks I encoded CLIP-L/14 and SigLIP 2 So400m again on a rente
 ([docs/iwildcam_fix_protocol.md](docs/iwildcam_fix_protocol.md)). The committed flags on these new features give the
 committed accuracy, with the same species on 99.7 to 99.9% of the clips (`results/final/iwildcam_check`).
 
-The midpoint runs in `results/iwildcam` that the final table compares with came from commit 1be1906.
+The midpoint runs in `results/iwildcam` that the final table compares with came from commit 1be1906 of the GitHub repo.
 There, `run_eval.py` without flags is the method exactly as proposed, and `--crop-labels boxes --predictor
 preview --vote-shape none --fusion gated --crop-effect fit` is the midpoint method.
 
@@ -198,9 +225,10 @@ the second DDR attempt ran on my laptop.
 
 ## What I built and what I reused
 
-I wrote the method, the evaluation and the tests. That is everything in `eyes/` (eq. (1) with the
+I built the method, the evaluation and the tests, which is everything in `eyes/` (eq. (1) with the
 correlation R, fitting R, the look predictor of eq. (2), the closed-form EIG of eq. (3), the controller,
-the empty class with gated fusion, the visit memory and the pair metric), `scripts/` and `tests/`.
+the empty class with gated fusion, the visit memory and the pair metric), `scripts/` and `tests/`. I designed
+them and derived the equations, and Claude Code helped me write the code, as the AI disclosure of the report says.
 I reused the frozen encoders through Hugging Face Transformers (`facebook/dinov2-base`, `facebook/dinov2-large`,
 `facebook/dinov3-vitb16-pretrain-lvd1689m`, `facebook/dinov3-vitl16-pretrain-lvd1689m`, `openai/clip-vit-base-patch16`,
 `openai/clip-vit-large-patch14`, `google/siglip2-base-patch16-224`, `google/siglip2-so400m-patch14-224`),
