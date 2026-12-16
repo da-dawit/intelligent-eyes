@@ -9,7 +9,7 @@ works the same way, with matrices where it has numbers.
     Delta_B = g_B^T (l_B - a_B^T l_S)     (K,)        change in the species scores
 
 For |B| = 1, g is c_j of add_one_look_terms. Before the looks are taken, eq. (2) predicts
-l_B ~ N(mu_B, sigma2 R_BB), since prediction errors repeat like the votes (as in condition_on_looks).
+l_B ~ N(mu_B, sigma2 R_BB), since prediction errors are correlated like the votes (as in condition_on_looks).
 So
 
     Delta_B ~ N(m_B, v_B I),   m_B = g_B^T (mu_B - a_B^T l_S),   v_B = sigma2 g_B^T R_BB g_B

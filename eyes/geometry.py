@@ -67,8 +67,8 @@ def token_masks(grid: int) -> np.ndarray:
     """(9, grid, grid) bool masks of which glance patch tokens fall inside each crop.
 
     A token belongs to a crop if its centre lies inside the crop's box. Averaging the
-    glance's patch tokens under mask k gives u_bar[f, k], the cheap low-resolution
-    preview of crop k that the look predictor (eq. 2) uses.
+    glance's patch tokens under mask k gives u_bar[f, k], a low-resolution
+    feature of crop k at no extra cost, which the look predictor (eq. 2) uses.
     """
     centres = (np.arange(grid) + 0.5) / grid
     masks = np.zeros((N_CROPS, grid, grid), dtype=bool)

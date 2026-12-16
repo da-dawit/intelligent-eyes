@@ -11,10 +11,10 @@ v is measured on the labels of the training cameras. Two clips in a row show the
 
     s(gap) = v(gap) + (1 - v(gap)) r_inf,       v(gap) = v0 exp( -(gap / tau)^k )
 
-where r_inf is the chance that a new visit brings the same species again (the habit of the place).
-Only v is carried forward. Carrying r_inf too would keep an old mistake alive for days.
+where r_inf is the chance that a new visit brings the same species again.
+Only v is carried forward. Carrying r_inf too would keep an old mistake in the prior for days.
 
-Clips of one visit look alike, so their evidence repeats itself. The memory keeps a softened belief,
+Clips of one visit look alike, so their votes have correlated errors. The memory keeps a softened belief,
 with the evidence scaled by gamma <= 1 (fitted on held-out cameras). It is used only for the next prior.
 Clips are taken in the order they end, so a clip uses finished clips only. No label and no extra encoder
 pass is used at test time.

@@ -31,7 +31,7 @@ def tempered_prior(log_prior: np.ndarray, T: float) -> np.ndarray:
     A head trained with class mix pi has logits log p(f|y) + log pi(y) + c(f). Temperature scaling divides all of it
     by T, so q_T(y|f) is proportional to p(f|y)^(1/T) pi(y)^(1/T). The vote that leaves only the evidence is
     log q_T - log pi^(1/T). Dividing by pi itself takes (1 - 1/T) log pi away once per vote, which in eq. (1)
-    adds up to a push toward rare classes that grows with the number of votes.
+    adds up to a bias toward rare classes that grows with the number of votes.
     """
     z = np.asarray(log_prior, dtype=float) / T
     return z - np.logaddexp.reduce(z)
@@ -57,7 +57,7 @@ def posterior(votes_S: np.ndarray, R_S: np.ndarray, log_prior: np.ndarray, ridge
 
 
 def add_one_look_terms(R_SS: np.ndarray, R_SC: np.ndarray, ridge: float = 1e-6, R_CC_diag: np.ndarray | None = None):
-    """Terms for adding one candidate look, from the block inverse (report Sec. II-E).
+    """Terms for adding one candidate look, from the block inverse (report Appendix B).
 
     For each candidate j (a column of R_SC = R[S, candidates]):
         a_j = R_SS^{-1} R_Sj                  what S already says about j

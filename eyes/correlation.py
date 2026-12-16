@@ -1,12 +1,12 @@
-"""The repetition matrix R and the evidence weights w = R^{-1} 1 (report eq. (1)).
+"""The correlation matrix R and the evidence weights w = R^{-1} 1 (report eq. (1)).
 
-Observation j = (f, k) is frame f seen at position k (see geometry.py). Two observations
-repeat each other by
+Observation j = (f, k) is frame f seen at position k (see geometry.py). The errors of two
+observations correlate by
 
     R[(f, k), (f', k')] = A[k, k'] * rho ** |f - f'|          (report eq. (1))
 
-So R = T_rho kron A in frame-major order. A is the 10x10 table of how much two positions
-repeat each other inside one frame, and T_rho is the AR(1) correlation in time.
+So R = T_rho kron A in frame-major order. A is the 10x10 correlation of two positions
+inside one frame, and T_rho is the AR(1) correlation in time.
 Observation (f, k) sits at row f * 10 + k.
 """
 from __future__ import annotations
@@ -58,10 +58,10 @@ def nearest_correlation(A: np.ndarray, floor: float = 1e-6) -> np.ndarray:
 
 
 def shrink(A: np.ndarray, lam: float) -> np.ndarray:
-    """A_lam = (1 - lam) A + lam I, which trusts the within-frame repetition table less.
+    """A_lam = (1 - lam) A + lam I, which moves the within-frame table A toward the identity.
 
     This came up on synthetic clips, before any real data. The common-mean model behind
-    eq. (1) says every vote is a noisy copy of one L. That holds for repeats in time (same
+    eq. (1) says every vote is a noisy copy of one L. That holds in time (same
     crop, consecutive frames) but not for crops that see different parts of the frame.
     With the overlap table the four corner crops tile the frame, so A is singular and
     w = A^{-1} 1 gives the centre and edge crops weight 0. Shrinking A toward I makes R
@@ -81,7 +81,7 @@ def shrink(A: np.ndarray, lam: float) -> np.ndarray:
 def evidence_weights(R_S: np.ndarray, ridge: float = 1e-6) -> np.ndarray:
     """Weights w = (R_S + ridge I)^{-1} 1, how much each observation counts (eq. (1)).
 
-    The ridge keeps R_S invertible when two observations nearly repeat each other (failure
+    The ridge keeps R_S invertible when two observations are nearly identical (failure
     mode 5 of the proposal). As ridge -> 0 an observation entered twice splits its weight,
     so the belief does not change (test_repeat_cannot_change_the_answer).
     """
@@ -95,7 +95,7 @@ def effective_count(R_S: np.ndarray, ridge: float = 1e-6) -> float:
 
 
 def ar1_effective_frames(T: int, rho: float) -> float:
-    """n_eff of T glances alone in closed form, (T - (T-2) rho) / (1 + rho) (report Sec. II-E)."""
+    """n_eff of T glances alone in closed form, (T - (T-2) rho) / (1 + rho) (report Appendix A)."""
     if T == 1:
         return 1.0
     return (T - (T - 2) * rho) / (1 + rho)
@@ -113,7 +113,7 @@ def class_conditional_residuals(votes: np.ndarray, labels: np.ndarray, n_classes
             crops that show only background are left out. The means use only these
             observations and the other residuals are set to 0.
 
-    Assumption A2 (report Sec. II-F) says that given the species the votes are Gaussian with correlation R,
+    Assumption A2 (report Sec. II-E) says that given the species the votes are Gaussian with correlation R,
     so R is estimated from what is left after removing the species-and-position mean.
     Each residual vector is then centred across species, because adding the same amount
     to every species changes nothing (F 1 = 0, see eig.py).

@@ -1,4 +1,4 @@
-"""Expected information gain of a look (report eq. (3), derived in Sec. II-C).
+"""Expected information gain of a look (report eq. (3), derived in Appendix C).
 
 If look j would shift the species scores by Delta ~ N(m_j, v_j I), then
 
@@ -7,7 +7,7 @@ If look j would shift the species scores by Delta ~ N(m_j, v_j I), then
     m_j^T F m_j = Var_{y~p}[ m_j(y) ]    expected signal
     v_j tr F    = v_j (1 - sum_y p_y^2)  surprise
 
-Both terms vanish as p becomes one-hot, so the controller always stops (report Sec. II-E).
+Both terms vanish as p becomes one-hot, so the controller always stops (report Sec. II-C).
 """
 from __future__ import annotations
 

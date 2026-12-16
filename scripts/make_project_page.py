@@ -213,7 +213,6 @@ def md_table(text, first_header):
     return rows
 
 
-
 def speed():
     """The speed-limit tables of results/final/speed/speed.md (scripts/summarize_speed.py), by first header."""
     text = (FINAL_ROOT / "speed" / "speed.md").read_text()
@@ -508,7 +507,6 @@ def ddr_html(rows, names):
             cells = "".join(f"<td>{c.split(' [')[0]}<span>[{c.split(' [')[1]}</span></td>" for c in row[1:])
             body.append(f"<tr><td>{what}</td>{cells}</tr>")
     return f'<table class="table results-table ddr-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
-
 
 
 def speed_html(t):

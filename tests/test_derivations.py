@@ -1,4 +1,4 @@
-"""Checks of eqs. (1) to (3) of the report and the guarantees of its Sec. II-E against the code,
+"""Checks of eqs. (1) to (3) of the report and the guarantees derived in its appendix against the code,
 plus a few fitting helpers."""
 import numpy as np
 import pytest
@@ -25,7 +25,7 @@ def test_two_votes_weight_one_over_one_plus_r():
 
 @pytest.mark.parametrize("T,rho", [(1, 0.5), (2, 0.3), (5, 0.5), (10, 0.9), (7, 0.0)])
 def test_ar1_effective_frames(T, rho):
-    """Sec. II-E: T glances count as (T - (T-2) rho) / (1 + rho) frames."""
+    """Appendix A: T glances count as (T - (T-2) rho) / (1 + rho) frames."""
     assert effective_count(frame_correlation(T, rho), ridge=0) == pytest.approx(ar1_effective_frames(T, rho))
 
 
@@ -110,7 +110,7 @@ def test_class_conditional_residuals_remove_species_means():
 # adding one look
 
 def test_block_inverse_update_matches_recomputation():
-    """Sec. II-E: a look adds only what S did not predict, E_{S+j} - E_S = c_j (l_j - R_jS R_SS^{-1} l_S)."""
+    """Appendix B: a look adds only what S did not predict, E_{S+j} - E_S = c_j (l_j - R_jS R_SS^{-1} l_S)."""
     T, K = 3, 4
     R = clip_correlation(T, overlap_correlation(), 0.6)
     votes = rng.normal(size=(T * N_POS, K))
@@ -133,7 +133,7 @@ def test_one_earlier_look_gives_c_one_over_one_plus_r():
 
 
 def test_weights_give_the_best_linear_unbiased_estimate():
-    """Sec. II-E: w / n_eff is the BLUE of a common mean, with variance sigma2 / n_eff, below any other unbiased weights."""
+    """Appendix A: w / n_eff is the BLUE of a common mean, with variance sigma2 / n_eff, below any other unbiased weights."""
     R = clip_correlation(3, shrink(overlap_correlation(), 0.3), 0.7)
     S = [0, 1, 4, 10, 11, 20, 25]
     R_S, sigma2, mean = R[np.ix_(S, S)], 0.8, 1.5
@@ -150,7 +150,7 @@ def test_weights_give_the_best_linear_unbiased_estimate():
 
 
 def test_more_looks_never_lower_n_eff_or_raise_a_variance():
-    """Sec. II-E: adding an observation never lowers n_eff, and conditioning never raises a variance."""
+    """Adding an observation never lowers n_eff, and conditioning never raises a variance."""
     R = clip_correlation(4, shrink(overlap_correlation(), 0.3), 0.8)
     order = rng.permutation(len(R))[:25]
     n = [effective_count(R[np.ix_(order[:i], order[:i])], ridge=0) for i in range(1, 26)]
@@ -165,7 +165,7 @@ def test_more_looks_never_lower_n_eff_or_raise_a_variance():
 # eq. (2)
 
 def test_conditioning_matches_empirical_regression():
-    """The Gaussian conditional of Sec. II-B, checked by sampling: E[l_j | l_L] and Var[l_j | l_L]."""
+    """The Gaussian conditional of Appendix B, checked by sampling: E[l_j | l_L] and Var[l_j | l_L]."""
     R = clip_correlation(2, overlap_correlation(), 0.8)
     L, j, sigma2 = [1, 2, 11], 5, 0.7
     idx = L + [j]
@@ -193,7 +193,7 @@ def test_ridge_recovers_a_linear_map():
 # eq. (3)
 
 def test_softmax_curvature_and_variance_identity():
-    """F 1 = 0, F >= 0, tr F = 1 - sum p^2, and Delta^T F Delta = Var_{y~p}[Delta(y)] (Sec. II-C)."""
+    """F 1 = 0, F >= 0, tr F = 1 - sum p^2, and Delta^T F Delta = Var_{y~p}[Delta(y)] (Appendix C)."""
     p = softmax(rng.normal(size=7))
     F = fisher(p)
     D = rng.normal(size=(5, 7))
@@ -204,7 +204,7 @@ def test_softmax_curvature_and_variance_identity():
 
 
 def test_kl_is_quadratic_for_small_shifts():
-    """Sec. II-C: KL(softmax(s + t D) || softmax(s)) / t^2 -> 1/2 D^T F D."""
+    """Appendix C: KL(softmax(s + t D) || softmax(s)) / t^2 -> 1/2 D^T F D."""
     s, D = rng.normal(size=6), rng.normal(size=6)
     p = softmax(s)
     target = 0.5 * var_under_p(p, D[None])[0]
@@ -246,7 +246,7 @@ def test_repeated_look_keeps_five_percent_of_surprise():
 
 
 def test_eig_vanishes_as_belief_becomes_sure():
-    """Sec. II-E: EIG <= (1 - p_max)(|m|^2 + v)."""
+    """Appendix C: EIG <= (1 - p_max)(|m|^2 + v), so EIG goes to 0 as the belief becomes sure."""
     m, v = rng.normal(size=(4, 5)), np.ones(4)
     for sharp in (1, 5, 20):
         p = softmax(np.array([sharp, 0, 0, 0, 0.0]))
@@ -288,7 +288,6 @@ def test_shared_crop_error_levels_off_the_crop_weights():
     np.testing.assert_allclose(w[0], 1.0, atol=1e-12)
     np.testing.assert_allclose(w[1:], 1 / (1 + 9 * tau), atol=1e-12)
     assert w[1:].sum() < 1 / tau
-
 
 
 def test_block_inverse_with_shared_crop_error_matches_recomputation():

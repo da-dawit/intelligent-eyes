@@ -1,4 +1,4 @@
-"""Does the DDR grade sit in the crops together, though no crop can say it with its own vote? (validation photos only)
+"""Can one head on all crops together predict the DDR grade, though no single crop's vote can? (validation photos only)
 
     EYES_DATA=../data/ddr2_local EYES_RESULTS=results/final python scripts/ddr_joint.py
 

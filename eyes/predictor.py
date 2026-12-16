@@ -1,15 +1,15 @@
-"""Predict a look before paying for it (report eq. (2)).
+"""Predict a look before taking it (report eq. (2)).
 
 The prior prediction is a ridge regression (least squares)
     mu_j = W [u_bar_fk ; g_f ; guess_j] + b
-where u_bar_fk is the mean of the glance's patch tokens inside crop k (a cheap
-low-resolution preview) and g_f is frame f's glance feature. guess_j is the look's vote
-as a preview head on u_bar_fk guesses it (change 10, --predictor preview). Without the
+where u_bar_fk is the mean of the glance's patch tokens inside crop k (a low-resolution
+feature at no extra cost) and g_f is frame f's glance feature. guess_j is the look's vote
+as a preview head on u_bar_fk predicts it (change 10, --predictor preview). Without the
 preview head the input is [u_bar_fk ; g_f], as in the proposal (scripts/run_eval.py,
 predictor_inputs).
 
 Once real looks L are taken, the other predictions are corrected by Gaussian
-conditioning (report Sec. II-B)
+conditioning (report Sec. II-B, Appendix B)
     mu_{j|L}     = mu_j + R_jL R_LL^{-1} (l_L - mu_L)
     sigma2_{j|L} = sigma2 * (1 - R_jL R_LL^{-1} R_Lj)
 
