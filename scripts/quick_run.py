@@ -1,9 +1,9 @@
-"""Quick-run: the main table and the main figure of the report from the saved test runs. No data, no GPU, about a minute.
+"""Quick-run: the main table and the main figure of the report from the saved test runs. No data, no GPU, under a minute.
 
     python scripts/quick_run.py
 
 Writes results/quick_run/final.md (Table 1, the ablation and the success metrics of the report) and
-results/quick_run/results.pdf/.png (Fig. 2), then checks the table against the saved one, results/final/iwildcam/final.md.
+results/quick_run/results.pdf/.png (Fig. 3), then checks the table against the saved one, results/final/iwildcam/final.md.
 The saved runs came from scripts/final_test.sh (3 seeds, set in scripts/run_eval.py). The intervals resample cameras with seed 0.
 """
 import difflib

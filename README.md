@@ -15,7 +15,7 @@ The encoders stay frozen, and I only train linear heads and a small ridge regres
 ## Results
 
 iWildCam test set (3,930 clips from 48 cameras never seen in training), clip accuracy (%), mean of 3 seeds.
-Every method except the glance takes two looks.
+Every method except the glance and every crop takes two looks.
 
 | glance / looks | glance only | random | attention | EIG | every crop | EIG + visit memory |
 |---|---|---|---|---|---|---|
@@ -35,6 +35,8 @@ glance, so there it is the separate votes that lose the grade. On the speed-limi
 
 ## Quick-run (no data, no GPU)
 
+This needs [uv](https://docs.astral.sh/uv/). Without it, `python3.11 -m venv .venv && .venv/bin/pip install -e ".[dev]"` does the same.
+
 ```bash
 uv venv --python 3.11 .venv
 uv pip install --python .venv/bin/python -e ".[dev]"
@@ -43,15 +45,18 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/python scripts/synthetic_study.py    # the method on synthetic clips
 ```
 
-`quick_run.py` takes about 10 seconds. It writes `results/quick_run/final.md` (Table 1, the ablation and the
-success metrics) and `results/quick_run/results.pdf` (Fig. 2), and checks the table line by line against the
-saved one. The repo holds slim copies of the per-clip test outputs (`clips_slim.csv.gz`, made by
-`scripts/slim_results.py`). `run_eval.py` writes the full ones. The seeds 0, 1 and 2 set the camera split,
-the training of the heads and the random looks.
+`quick_run.py` takes under a minute. It writes `results/quick_run/final.md` (Table 1, the ablation and the
+success metrics) and `results/quick_run/results.pdf` (Fig. 3), and checks the table line by line against the
+saved one, `results/final/iwildcam/final.md`. The repo holds slim copies of the per-clip test outputs (`clips_slim.csv.gz`, made by
+`scripts/slim_results.py`). `run_eval.py` writes the full ones. The seeds 0, 1 and 2 (set in `scripts/run_eval.py`)
+choose the 10% of training cameras held out for fitting, the training of the heads and the random looks. The
+test cameras are the fixed WILDS split.
 
 Dependencies are in `pyproject.toml`: Python 3.11, PyTorch ≥ 2.5, torchvision, Transformers ≥ 4.56,
 safetensors, NumPy, SciPy, pandas, scikit-learn, Pillow, Matplotlib, tqdm and pytest. ffmpeg is only
 needed to remake the videos, and a GPU (CUDA or Apple MPS) helps for encoding.
+`requirements-lock.txt` pins the exact versions I ran with. To use them, run
+`uv pip install --python .venv/bin/python -r requirements-lock.txt` before the install line above.
 
 <details>
 <summary>Full pipeline on real data</summary>
@@ -60,7 +65,8 @@ Data lives outside the repo, in `../data` by default (set `EYES_DATA` to move it
 `results/` (set `EYES_RESULTS` to move them).
 
 ```bash
-export PYTHONPATH=.
+source .venv/bin/activate
+export PYTHONPATH=. EYES_DATA=${EYES_DATA:-../data}
 # 0. data: WILDS iWildCam v2.0 (12 GB, frames 448 px tall). The downloader is parallel,
 #    resumable across dropped connections, and checks the SHA-256.
 python scripts/download.py \
