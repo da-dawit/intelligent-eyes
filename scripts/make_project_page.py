@@ -793,8 +793,7 @@ def main():
     out = Path(args.out)
     for sub in ("images", "css", "pdf"):
         (out / "static" / sub).mkdir(parents=True, exist_ok=True)
-    for name in ("final_report.pdf", "midpoint_memo.pdf"):                                                 # linked from the page
-        shutil.copy2(paths.REPO / "docs" / name, out / "static" / "pdf" / name)
+    shutil.copy2(paths.REPO / "docs" / "final_report.pdf", out / "static" / "pdf" / "final_report.pdf")       # linked from the page
     for name in ("results", "failures", "memory"):                                                         # figures of the report
         shutil.copy2(paths.REPO / "docs" / "figures" / f"{name}.png", out / "static" / "images" / f"{name}.png")
     frames = pd.read_csv(paths.processed("iwildcam") / "frames.csv")
