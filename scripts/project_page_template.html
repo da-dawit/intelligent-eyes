@@ -29,6 +29,8 @@
           </div>
           <div class="column has-text-centered">
             <div class="publication-links">
+              <span class="link-block"><a href="static/pdf/final_report.pdf" class="external-link button is-normal is-rounded is-dark">
+                <span class="icon"><i class="fas fa-file-pdf"></i></span><span>Final report</span></a></span>
               <span class="link-block"><a href="static/pdf/midpoint_memo.pdf" class="external-link button is-normal is-rounded is-dark">
                 <span class="icon"><i class="fas fa-file-pdf"></i></span><span>Midpoint memo</span></a></span>
               <span class="link-block"><a href="https://github.com/da-dawit/intelligent-eyes" class="external-link button is-normal is-rounded is-dark">
@@ -159,7 +161,7 @@
   <div class="container is-max-desktop">
     <h2 class="title is-3">Videos</h2>
     <div class="content has-text-justified">
-      <p>Every video replays the fitted final method with the <a href="#cct">vote fix</a> (seed 0) step by step on iWildCam test clips from cameras it did
+      <p>Every video in this viewer replays the fitted final method with the <a href="#cct">vote fix</a> (seed 0) step by step on iWildCam test clips from cameras it did
       not see in training. So each look and each belief in a video is the one the method computes. The tracker at
       the top shows the current step. Under the footage are the clip's frames, faded until they are glanced, with a
       box where each look went. The bars show the belief over species, and TRUE marks the true species. The visit
@@ -231,6 +233,44 @@
         __VISITS__
       </div>
     </div>
+    <h3 class="title is-4" id="talk" style="margin-top: 2.5rem">Videos from the talk</h3>
+    <div class="content has-text-justified">
+      <p>These eight videos are the ones I play in the final presentation. They show the method, the derivation of EIG,
+      two failures and the bug in my votes.</p>
+    </div>
+    <div class="clip-tabs"><button class="tag is-medium is-active">How it works</button><button class="tag is-medium">Deriving EIG</button><button class="tag is-medium">Visit memory</button><button class="tag is-medium">Four ways to look</button><button class="tag is-medium">Six test clips</button><button class="tag is-medium">Retina photo</button><button class="tag is-medium">Speed-limit sign</button><button class="tag is-medium">The vote bug</button></div><div class="clip-panels">
+    <div class="video-block">
+      <video poster="static/videos/talk_system.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_system.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 32.</b> One jackal clip from start to answer. The glance says dik-dik (86%), the first look finds the jackal (93%), and the second look is empty, so it does not vote. That is 8 encoder passes instead of 60.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_derive.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_derive.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 33.</b> The two steps behind eq. (3). A vote's effect on the belief is approximated for small votes, then averaged over the votes eq. (2) expects.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_memory.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_memory.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 34.</b> Six clips of one visit. Without memory 3 of 6 are right, with memory 6 of 6.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_rules.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_rules.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 35.</b> Random, motion, attention and EIG pick two looks on the same clip. Random stays on dik-dik, and the other three find the jackal.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_gallery.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_gallery.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 36.</b> The method decides how many looks to take, from none to four. The last two clips are wrong.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_retina.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_retina.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 37.</b> A failure on DDR. The glance says mild, which is right, and the two looks turn it into no disease.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_signs.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_signs.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 38.</b> A failure on the speed-limit photos. Both looks hold the sign, but at 10 pixels wide it is still too small to read.</p>
+    </div>
+    <div hidden class="video-block">
+      <video poster="static/videos/talk_votebug.jpg" data-inview controls muted loop playsinline preload="none" width="100%"><source src="static/videos/talk_votebug.mp4" type="video/mp4"></video>
+      <p class="caption"><b>Video 39.</b> Why my first votes drifted to rare species on Caltech Camera Traps, and the same votes after the fix.</p>
+    </div></div>
   </div>
 </section>
 

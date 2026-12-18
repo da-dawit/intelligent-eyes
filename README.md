@@ -12,6 +12,8 @@ The encoders stay frozen, and I only train linear heads and a small ridge regres
 
 **Videos and all results are on the [project page](https://da-dawit.github.io/intelligent-eyes/project_page/)!**
 
+The final report is [docs/final_report.pdf](docs/final_report.pdf).
+
 ## Results
 
 iWildCam test set (3,930 clips from 48 cameras never seen in training, against 12,921 training clips from 231
@@ -228,7 +230,7 @@ the second DDR attempt ran on my laptop.
 I built the method, the evaluation and the tests, which is everything in `eyes/` (eq. (1) with the
 correlation R, fitting R, the look predictor of eq. (2), the closed-form EIG of eq. (3), the controller,
 the empty class with gated fusion, the visit memory and the pair metric), `scripts/` and `tests/`. I designed
-them and derived the equations, and Claude Code helped me write the code, as the AI disclosure of the report says.
+them and derived the equations, and Claude helped me write the code, as the AI disclosure of the report says.
 I reused the frozen encoders through Hugging Face Transformers (`facebook/dinov2-base`, `facebook/dinov2-large`,
 `facebook/dinov3-vitb16-pretrain-lvd1689m`, `facebook/dinov3-vitl16-pretrain-lvd1689m`, `openai/clip-vit-base-patch16`,
 `openai/clip-vit-large-patch14`, `google/siglip2-base-patch16-224`, `google/siglip2-so400m-patch14-224`),
